@@ -5,7 +5,7 @@ local HttpService = game:GetService("HttpService")
 
 local Players = game:GetService("Players")
 
--- Executor globals
+-- globals
 local setClipboard = setclipboard or toclipboard or writeclipboard or write_clipboard
 	or (syn and syn.write_clipboard) or (Clipboard and Clipboard.set)
 local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request
