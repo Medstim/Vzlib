@@ -559,22 +559,38 @@ local ScreenGui = create("ScreenGui", {
 pcall(function() if syn and syn.protect_gui then syn.protect_gui(ScreenGui) end end)
 ScreenGui.Parent = getGuiParent()
 
-local NotifHolder = create("Frame", {
-	Name = "Notifications",
-	BackgroundTransparency = 1,
-	AnchorPoint = Vector2.new(1, 1),
-	Position = UDim2.new(1, -16, 1, -16),
-	Size = UDim2.new(0, 260, 1, -32),
-	Parent = ScreenGui,
-}, {
-	create("UIListLayout", {
-		Padding = UDim.new(0, 8),
-		HorizontalAlignment = Enum.HorizontalAlignment.Right,
-		VerticalAlignment = Enum.VerticalAlignment.Bottom,
-		SortOrder = Enum.SortOrder.LayoutOrder,
-	}),
-})
+local NOTIFY_WIDTH = 320
+local NOTIFY_POSITIONS = {
+	TopLeft = { x = 0, y = 0 },    TopCenter = { x = 0.5, y = 0 },    TopRight = { x = 1, y = 0 },
+	BottomLeft = { x = 0, y = 1 }, BottomCenter = { x = 0.5, y = 1 }, BottomRight = { x = 1, y = 1 },
+}
+local ALIGN_X = { [0] = Enum.HorizontalAlignment.Left, [0.5] = Enum.HorizontalAlignment.Center, [1] = Enum.HorizontalAlignment.Right }
+local notifHolders = {}
 
+local function getNotifHolder(name)
+	if not notifHolders[name] then
+		local p = NOTIFY_POSITIONS[name]
+		notifHolders[name] = create("Frame", {
+			Name = "Notifications" .. name,
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(p.x, p.y),
+			-- top positions sit lower to clear Roblox's own top bar
+			Position = UDim2.new(p.x, (0.5 - p.x) * 32, p.y, p.y == 0 and 64 or -16),
+			Size = UDim2.new(0, NOTIFY_WIDTH, 1, -80),
+			Parent = ScreenGui,
+		}, {
+			create("UIListLayout", {
+				Padding = UDim.new(0, 10),
+				HorizontalAlignment = ALIGN_X[p.x],
+				VerticalAlignment = p.y == 0 and Enum.VerticalAlignment.Top or Enum.VerticalAlignment.Bottom,
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			}),
+		})
+	end
+	return notifHolders[name]
+end
+
+Library.NotificationPosition = "BottomRight"
 Library.MaxNotifications = 5
 Library._windows = {}
 Library._themeListeners = {}
@@ -606,97 +622,83 @@ function Library:Notify(cfg, scope)
 		activeNotifs[1]:Dismiss()
 	end
 
-	notifCounter += 1
-	local wrapper = create("Frame", {
-		Name = "Notification", 
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 0), 
-		AutomaticSize = Enum.AutomaticSize.Y,
-		LayoutOrder = notifCounter, 
-		Parent = NotifHolder,
-	})
-
-	-- FIX: Set Size to UDim2.new(1, 0, 0, 1) or UDim2.fromScale(1, 0) for CanvasGroup
-	local card = create("CanvasGroup", {
-		BackgroundColor3 = Theme.Secondary, 
-		GroupTransparency = 1, 
-		Active = true,
-		Position = UDim2.new(0, 32, 0, 0), 
-		Size = UDim2.new(1, 0, 0, 1),
-		AutomaticSize = Enum.AutomaticSize.Y, 
-		Parent = wrapper,
-	})
-	corner(card, 8)
-	stroke(card, Theme.Stroke, STROKE_T)
-
-	create("Frame", {
-		BackgroundColor3 = tint, 
-		BorderSizePixel = 0,
-		Size = UDim2.new(0, 3, 1, 0), 
-		ZIndex = 2,
-		Parent = card,
-	})
-
-	local padLeft = iconName and 40 or 16
-	if iconName then
-		local ic = icon(iconName, 18, false, tint)
-		ic.Position = UDim2.fromOffset(15, 11)
-		ic.ZIndex = 2
-		ic.Parent = card
+	local posName = NOTIFY_POSITIONS[cfg.Position] and cfg.Position
+		or NOTIFY_POSITIONS[Library.NotificationPosition] and Library.NotificationPosition
+		or "BottomRight"
+	local pos = NOTIFY_POSITIONS[posName]
+	-- Side positions slide in sideways, center positions slide in from the edge
+	local hiddenPos
+	if pos.x == 0.5 then
+		hiddenPos = UDim2.fromOffset(0, pos.y == 0 and -24 or 24)
+	else
+		hiddenPos = UDim2.fromOffset(pos.x == 0 and -40 or 40, 0)
 	end
 
-	local content = create("Frame", {
-		BackgroundTransparency = 1, 
-		Position = UDim2.new(0, padLeft, 0, 0),
-		Size = UDim2.new(1, -(padLeft + 12), 0, 0), 
+	notifCounter += 1
+	local wrapper = create("Frame", {
+		Name = "Notification",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
-		ZIndex = 2,
+		-- newest is always closest to the screen edge
+		LayoutOrder = pos.y == 0 and -notifCounter or notifCounter,
+		Parent = getNotifHolder(posName),
+	})
+
+	local card = create("CanvasGroup", {
+		BackgroundColor3 = Theme.Secondary,
+		GroupTransparency = 1,
+		Active = true,
+		Position = hiddenPos,
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Parent = wrapper,
+	})
+	corner(card, 12)
+	stroke(card, Theme.Stroke, 0.5)
+
+	-- Icon in a tinted rounded badge
+	local badge = create("Frame", {
+		BackgroundColor3 = tint, BackgroundTransparency = 0.82, BorderSizePixel = 0,
+		Position = UDim2.fromOffset(14, 14), Size = UDim2.fromOffset(36, 36), Parent = card,
+	})
+	corner(badge, 10)
+	local ic = icon(iconName, 20, false, tint)
+	ic.AnchorPoint = Vector2.new(0.5, 0.5)
+	ic.Position = UDim2.fromScale(0.5, 0.5)
+	ic.Parent = badge
+
+	local content = create("Frame", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(62, 0),
+		Size = UDim2.new(1, -76, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
 		Parent = card,
 	}, {
 		create("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }),
-		create("UIPadding", { PaddingTop = UDim.new(0, 11), PaddingBottom = UDim.new(0, 13) }),
+		create("UIPadding", { PaddingTop = UDim.new(0, 14), PaddingBottom = UDim.new(0, 17) }),
+		-- keeps one-line popups as tall as the icon badge
+		create("UISizeConstraint", { MinSize = Vector2.new(0, 66) }),
 	})
 
-	local titleLbl = create("TextLabel", {
-		BackgroundTransparency = 1, 
-		Text = cfg.Title or cfg.Type or "Notification",
-		FontFace = FONT_TITLE, 
-		TextColor3 = Theme.Text, 
-		TextSize = 14,
-		TextXAlignment = Enum.TextXAlignment.Left, 
-		TextWrapped = true,
-		Size = UDim2.new(1, 0, 0, 0), 
-		AutomaticSize = Enum.AutomaticSize.Y,
-		LayoutOrder = 1, 
-		Parent = content,
-	})
-
-	local bodyLbl = create("TextLabel", {
-		BackgroundTransparency = 1, 
-		Text = cfg.Content or "", 
-		Visible = cfg.Content ~= nil and cfg.Content ~= "",
-		FontFace = FONT_MAIN, 
-		TextColor3 = Theme.SubText, 
-		TextSize = 12,
-		TextXAlignment = Enum.TextXAlignment.Left, 
-		TextWrapped = true,
-		Size = UDim2.new(1, 0, 0, 0), 
-		AutomaticSize = Enum.AutomaticSize.Y,
-		LayoutOrder = 2, 
-		Parent = content,
-	})
+	local function text(value, font, color, size, order)
+		return create("TextLabel", {
+			BackgroundTransparency = 1, Text = value, Visible = value ~= "",
+			FontFace = font, TextColor3 = color, TextSize = size,
+			TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true,
+			Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = order, Parent = content,
+		})
+	end
+	text(tostring(cfg.Title or cfg.Type or "Notification"), FONT_TITLE, Theme.Text, 15, 1)
+	text(tostring(cfg.Content or ""), FONT_MAIN, Theme.SubText, 13, 2)
 
 	local bar
 	if timed then
 		bar = create("Frame", {
-			BackgroundColor3 = tint, 
-			BackgroundTransparency = 0.4, 
-			BorderSizePixel = 0,
-			AnchorPoint = Vector2.new(0, 1), 
-			Position = UDim2.new(0, 0, 1, 0),
-			Size = UDim2.new(1, 0, 0, 2), 
-			ZIndex = 3, 
-			Parent = card,
+			BackgroundColor3 = tint, BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1),
+			Size = UDim2.new(1, 0, 0, 3), ZIndex = 3, Parent = card,
 		})
 	end
 
@@ -710,7 +712,7 @@ function Library:Notify(cfg, scope)
 		local idx = table.find(activeNotifs, handle)
 		if idx then table.remove(activeNotifs, idx) end
 
-		tween(card, TI, { GroupTransparency = 1, Position = UDim2.new(0, 32, 0, 0) })
+		tween(card, TI, { GroupTransparency = 1, Position = hiddenPos })
 		task.delay(0.16, function()
 			if not wrapper.Parent then return end
 			wrapper.AutomaticSize = Enum.AutomaticSize.None
@@ -735,7 +737,7 @@ function Library:Notify(cfg, scope)
 		heartbeat = RunService.Heartbeat:Connect(function(dt)
 			if dead or hovered then return end
 			elapsed += dt
-			bar.Size = UDim2.new(math.max(1 - elapsed / dur, 0), 0, 0, 2)
+			bar.Size = UDim2.new(math.max(1 - elapsed / dur, 0), 0, 0, 3)
 			if elapsed >= dur then handle:Dismiss() end
 		end)
 	end
@@ -771,12 +773,12 @@ local function safeCall(window, label, fn, ...)
 		if window.ErrorNotifications ~= false then
 			local msg = tostring(err):match("^[^\n]*") or "unknown error"
 			if #msg > 120 then msg = msg:sub(1, 117) .. "..." end
-			Library:Notify({
+			window:Notify({
 				Title = "Callback error",
 				Content = label .. ": " .. msg,
 				Type = "Error",
 				Duration = 6,
-			}, window._scope)
+			})
 		end
 	end, ...)
 end
@@ -856,7 +858,12 @@ function Library:CreateWindow(cfg)
 		scope:Apply(GlobalScope.colors, animate ~= false, true)
 	end
 	function Window:OnThemeChanged(fn) return scope:Connect(fn) end
-	function Window:Notify(ncfg) return Library:Notify(ncfg, scope) end
+	function Window:Notify(ncfg)
+		ncfg = type(ncfg) == "table" and table.clone(ncfg) or { Content = tostring(ncfg or "") }
+		ncfg.Position = ncfg.Position or Window.NotificationPosition
+		return Library:Notify(ncfg, scope)
+	end
+	Window.NotificationPosition = cfg.NotificationPosition
 
 	local BG = create("CanvasGroup", {
 		Name = "Window",
@@ -1301,7 +1308,50 @@ function Library:CreateWindow(cfg)
 			-- Run the element's Callback safely (errors are caught, logged and
 			-- surfaced through Window:Notify instead of silently dying).
 			function el:_fire(...)
+				if self._notification then self:_notify((...)) end
 				safeCall(Window, ("%s '%s'"):format(self._kind, tostring(self._name or "?")), opts.Callback, ...)
+			end
+
+			-- Notification option: a string ("{value}" is replaced), a Notify
+			-- config table, or a function(value) returning either (nil = no popup)
+			function el:_notify(value)
+				self._notifyId = (self._notifyId or 0) + 1
+				local id = self._notifyId
+				-- Sliders and color pickers fire while dragging, so wait until they settle
+				local dragged = self._kind == "Slider" or self._kind == "ColorPicker"
+
+				task.delay(dragged and 0.4 or 0, function()
+					if id ~= self._notifyId or self._destroyed or not row.Parent then return end
+
+					local ncfg = self._notification
+					if type(ncfg) == "function" then
+						local ok, result = pcall(ncfg, value)
+						if not ok then return warn("[VaehzUI] Notification function errored: " .. tostring(result)) end
+						ncfg = result
+					end
+					if not ncfg then return end
+					ncfg = type(ncfg) == "table" and table.clone(ncfg) or { Content = tostring(ncfg) }
+
+					local shown = value
+					if typeof(value) == "Color3" then
+						shown = "#" .. value:ToHex()
+					elseif type(value) == "table" then
+						shown = #value > 0 and table.concat(value, ", ") or "None"
+					elseif type(value) == "boolean" then
+						shown = value and "on" or "off"
+					end
+					local function fill(text)
+						if type(text) ~= "string" then return text end
+						return (text:gsub("{value}", function() return tostring(shown or "") end))
+					end
+					ncfg.Title = fill(ncfg.Title) or self._name
+					ncfg.Content = fill(ncfg.Content)
+					ncfg.Duration = ncfg.Duration or 3
+
+					-- Replace this element's previous popup instead of stacking them
+					if self._popup then self._popup:Dismiss() end
+					self._popup = Window:Notify(ncfg)
+				end)
 			end
 
 			-- Register a connection (or cleanup function) to release on destroy.
@@ -1313,6 +1363,56 @@ function Library:CreateWindow(cfg)
 			function el:SetName(text)
 				self._name = tostring(text)
 				if self._label then self._label.Text = self._name end
+			end
+
+			-- Hover (or touch and hold) to show. Pass nil or "" to remove.
+			function el:SetTooltip(text)
+				self._tooltip = text
+				if self._tooltipBound then return end
+				self._tooltipBound = true
+
+				local conn
+				local function hide()
+					if conn then
+						conn:Disconnect()
+						conn = nil
+						tip.Visible = false
+					end
+				end
+				local function onScreen()
+					local node = row
+					while node and node:IsA("GuiObject") do
+						if not node.Visible then return false end
+						node = node.Parent
+					end
+					return node ~= nil
+				end
+				local function start()
+					hide()
+					if not self._tooltip or self._tooltip == "" then return end
+					local began = os.clock()
+					conn = RunService.RenderStepped:Connect(function()
+						if not onScreen() then return hide() end
+						if os.clock() - began < 0.4 then return end
+						local mouse = UserInputService:GetMouseLocation()
+						local screen, size = ScreenGui.AbsoluteSize, tip.AbsoluteSize
+						tip.Text = self._tooltip or ""
+						tip.Position = UDim2.fromOffset(
+							math.clamp(mouse.X + 14, 0, math.max(screen.X - size.X, 0)),
+							math.clamp(mouse.Y + 18, 0, math.max(screen.Y - size.Y, 0)))
+						tip.Visible = true
+					end)
+				end
+
+				row.MouseEnter:Connect(start)
+				row.MouseLeave:Connect(hide)
+				row.InputBegan:Connect(function(inp)
+					if inp.UserInputType == Enum.UserInputType.Touch then start() end
+				end)
+				row.InputEnded:Connect(function(inp)
+					if inp.UserInputType == Enum.UserInputType.Touch then hide() end
+				end)
+				self:_own(hide)
 			end
 
 			function el:SetVisible(visible)
@@ -1764,13 +1864,23 @@ end
 				Size = UDim2.new(1, -70, 0, 16),
 			})
 
-			local valLbl = create("TextLabel", {
-				BackgroundTransparency = 1, Text = tostring(value),
+			-- Show only as many decimals as the increment has
+			local decimals = 0
+			while decimals < 6 and math.abs(inc * 10 ^ decimals - math.floor(inc * 10 ^ decimals + 0.5)) > 1e-6 do
+				decimals += 1
+			end
+			local function format(n)
+				return string.format("%." .. decimals .. "f", n)
+			end
+
+			local valBox = create("TextBox", {
+				BackgroundColor3 = Theme.Secondary, BorderSizePixel = 0, Text = format(value),
 				FontFace = FONT_TITLE, TextColor3 = Theme.Accent, TextSize = 14,
-				TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0),
-				Position = UDim2.new(1, -10, 0, 6), Size = UDim2.new(0, 60, 0, 16), Parent = row,
+				ClearTextOnFocus = false, AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, -10, 0, 4), Size = UDim2.fromOffset(56, 20), Parent = row,
 			})
-			scope:Bind(valLbl, "TextColor3", "Accent")
+			corner(valBox, 4)
+			local boxStroke = stroke(valBox, Theme.Stroke, STROKE_T)
 
 			local track = create("Frame", {
 				BackgroundColor3 = Theme.Off, AnchorPoint = Vector2.new(0, 0.5),
@@ -1801,10 +1911,30 @@ end
 				local a = (max - min) == 0 and 0 or (value - min) / (max - min)
 				fill.Size = UDim2.new(a, 0, 1, 0)
 				knob.Position = UDim2.new(a, 0, 0.5, 0)
-				valLbl.Text = tostring(value)
+				valBox.Text = format(value)
 				if fire then el:_fire(value) end
 			end
 			el:_own(bindDrag(track, function(ax) apply(ax, true) end))
+
+			valBox.Focused:Connect(function()
+				boxStroke.Transparency = 0.1
+				task.defer(function() -- select all, so typing replaces the value
+					if valBox:IsFocused() then
+						valBox.CursorPosition = #valBox.Text + 1
+						valBox.SelectionStart = 1
+					end
+				end)
+			end)
+			valBox.FocusLost:Connect(function()
+				boxStroke.Transparency = STROKE_T
+				local typed = tonumber((valBox.Text:gsub(",", ".")))
+				-- ignore text, nan, locked sliders and unchanged values
+				if not typed or typed ~= typed or el:IsLocked() or valBox.Text == format(value) then
+					valBox.Text = format(value)
+					return
+				end
+				el:Set(typed)
+			end)
 
 			function el:Set(v) apply((math.clamp(v, min, max) - min) / (max - min), true) end
 			function el:Get() return value end
@@ -2164,6 +2294,20 @@ end
 			"CreateColorPicker", "CreateDropdown", "CreateThemeGrid",
 		}
 		
+		-- Adds the Tooltip option to every element that takes a config table
+		for _, name in ipairs(ELEMENT_METHODS) do
+			local original = Tab[name]
+			Tab[name] = function(self, ecfg, ...)
+				local el = original(self, ecfg, ...)
+				if type(ecfg) == "table" then
+					if ecfg.Tooltip then el:SetTooltip(ecfg.Tooltip) end
+					-- set after creation, so a Default = true toggle doesn't pop up on load
+					el._notification = ecfg.Notification
+				end
+				return el
+			end
+		end
+
 		local makeContainer
 		
 		local function buildSection(parent, scfg)
@@ -2345,6 +2489,24 @@ end
 
 	Window.Instance = BG
 
+	-- One shared tooltip, parented to the ScreenGui so the window can't clip it
+	local tip = create("TextLabel", {
+		Name = "Tooltip", Visible = false, ZIndex = 100, BorderSizePixel = 0,
+		BackgroundColor3 = scope.refs.Secondary, TextColor3 = scope.refs.Text,
+		FontFace = FONT_MAIN, TextSize = 12, TextWrapped = true,
+		Size = UDim2.fromOffset(0, 0), AutomaticSize = Enum.AutomaticSize.XY,
+		Parent = ScreenGui,
+	}, {
+		create("UISizeConstraint", { MaxSize = Vector2.new(240, math.huge) }),
+		create("UIPadding", {
+			PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6),
+			PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8),
+		}),
+	})
+	corner(tip, 5)
+	stroke(tip, scope.refs.Stroke, 0.4)
+	table.insert(Window._cleanups, function() tip:Destroy() end)
+
 	------------------------------------------------------------
 	-- Settings: persistence + page
 	-- cfg.SaveSettings (default true), cfg.ConfigName
@@ -2353,12 +2515,14 @@ end
 	local configFile = "VaehzUI_" .. configName .. ".json"
 	local canSave = cfg.SaveSettings ~= false and writefile ~= nil and readfile ~= nil and isfile ~= nil
 	local themeChosen, keyChosen, savePending = false, false, false
+	local positionChosen = false
 
 	local function save()
 		savePending = false
 		if not canSave then return end
 		local data = themeChosen and encodeTheme(scope.colors) or {}
 		if keyChosen then data.key = currentToggleKey.Name end
+		if positionChosen then data.position = Window.NotificationPosition end
 		pcall(function() writefile(configFile, HttpService:JSONEncode(data)) end)
 	end
 	local function queueSave()
@@ -2376,6 +2540,10 @@ end
 			if patch then
 				Window:SetTheme(patch, false)
 				themeChosen = true
+			end
+			if NOTIFY_POSITIONS[data.position] then
+				Window.NotificationPosition = data.position
+				positionChosen = true
 			end
 			if data.key and Enum.KeyCode[data.key] then
 				currentToggleKey = Enum.KeyCode[data.key]
@@ -2450,6 +2618,17 @@ end
 			keyChosen = true
 			queueSave()
 		end
+		local positionPicker = general:CreateDropdown({
+			Name = "Notification position",
+			Options = { "TopLeft", "TopCenter", "TopRight", "BottomLeft", "BottomCenter", "BottomRight" },
+			Default = Window.NotificationPosition or Library.NotificationPosition,
+			Callback = function(position)
+				Window.NotificationPosition = position
+				positionChosen = true
+				queueSave()
+				Window:Notify({ Title = "Notifications", Content = "Popups will appear here" })
+			end,
+		})
 		general:CreateButton({ Name = "Reset to defaults", Callback = function()
 			Window:ResetTheme(false)
 			if cfg.Theme ~= nil then Window:SetTheme(cfg.Theme, false) end
@@ -2457,6 +2636,8 @@ end
 			currentToggleKey, bindingKey = defaultKey, false
 			keyButton:SetName(keyText())
 			themeChosen, keyChosen, savePending = false, false, false
+			Window.NotificationPosition, positionChosen = cfg.NotificationPosition, false
+			positionPicker:Set(cfg.NotificationPosition or Library.NotificationPosition)
 			if canSave then pcall(writefile, configFile, "{}") end
 			Window:Notify({ Type = "Success", Content = "Settings reset" })
 		end })
