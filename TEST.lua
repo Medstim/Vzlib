@@ -1818,16 +1818,45 @@ function Tab:CreateToggle(tocfg)
 	})
 	corner(knob, 8)
 
+	-- Loop option: runs every Interval seconds while the toggle is on.
+	-- One thread per toggle, so flipping it quickly can never stack loops.
+	local looping, alive = false, true
+	local function isOn()
+		return alive and state == true
+	end
+	local function startLoop()
+		if looping or not tocfg.Loop or not isOn() then return end
+		looping = true
+		task.spawn(function()
+			local lastWarn = -math.huge
+			while isOn() do
+				local ok, err = pcall(tocfg.Loop, isOn)
+				if not ok and os.clock() - lastWarn >= 3 then
+					lastWarn = os.clock()
+					warn(("[VaehzUI] Toggle '%s' loop errored: %s"):format(tostring(el._name or tocfg.Name), tostring(err)))
+				end
+				task.wait(tocfg.Interval or 0.1)
+			end
+			looping = false
+		end)
+	end
+	-- stops the loop when the toggle or window is destroyed
+	el:_own(function() alive = false end)
+
 	function el:Set(v)
 		state = v
 		tween(track, TI, { BackgroundColor3 = state and Theme.Accent or Theme.Off })
 		tween(knob, TI, { Position = state and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0) })
 		self:_fire(state)
+		startLoop()
 	end
 	function el:Get() return state end
 
 	row.Activated:Connect(function() el:Set(not state) end)
-	if state then el:_fire(true) end
+	if state then
+		el:_fire(true)
+		task.defer(startLoop) -- lets the rest of your script set up first
+	end
 	return el
 end
 
