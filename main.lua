@@ -1586,7 +1586,7 @@ function Tab:CreateStatList(scfg)
 	})
 	corner(list, 6)
 
-	create("UIListLayout", {
+	local layout = create("UIListLayout", {
 		Padding = UDim.new(0, 0),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = list,
@@ -1604,11 +1604,9 @@ function Tab:CreateStatList(scfg)
 	local order = 0
 	local open = false
 
-local function openHeight()
-	local n = 0
-	for _ in pairs(items) do n += 1 end
-	return HEADER_H + math.max(n, 1) * ROW_H + PAD_Y * 2 + OUTER
-end
+	local function openHeight()
+		return HEADER_H + math.max(layout.AbsoluteContentSize.Y, ROW_H) + PAD_Y * 2 + OUTER
+	end
 
 	local function applySize()
 		local target = open and openHeight() or HEADER_H
@@ -1632,6 +1630,10 @@ end
 		end
 	end
 
+	layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		if open then applySize() end
+	end)
+
 	header.Activated:Connect(function() toggle() end)
 	el._onLock = function() if open then toggle(false) end end
 
@@ -1651,24 +1653,34 @@ end
 		local line = create("Frame", {
 			BackgroundTransparency = 1,
 			Size = UDim2.new(1, 0, 0, ROW_H),
+			AutomaticSize = Enum.AutomaticSize.Y,
 			LayoutOrder = order,
 			Parent = list,
 		})
 
-		if not isValueStat then
-			local infoLbl = create("TextLabel", {
+		-- Wraps instead of cutting off, and grows the row to fit
+		local function wrapped(text, themeColor, align)
+			return create("TextLabel", {
 				BackgroundTransparency = 1,
-				Text = name,
+				Text = text,
 				FontFace = NOTE_FONT,
-				TextColor3 = color or Theme.SubText,
+				TextColor3 = themeColor,
 				TextSize = 13,
-				TextXAlignment = Enum.TextXAlignment.Left,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Size = UDim2.new(1, 0, 1, 0),
+				TextWrapped = true,
+				TextXAlignment = align,
+				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
 				Parent = line,
+			}, {
+				create("UISizeConstraint", { MinSize = Vector2.new(0, ROW_H) }),
 			})
+		end
+
+		if not isValueStat then
+			local infoLbl = wrapped(name, color or Theme.SubText, Enum.TextXAlignment.Left)
 			items[name] = { frame = line, infoLbl = infoLbl }
 		else
+			-- The name takes only the width it needs
 			local nameLbl = create("TextLabel", {
 				BackgroundTransparency = 1,
 				Text = name,
@@ -1676,24 +1688,21 @@ end
 				TextColor3 = Theme.SubText,
 				TextSize = 13,
 				TextXAlignment = Enum.TextXAlignment.Left,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Size = UDim2.new(0.55, 0, 1, 0),
+				Size = UDim2.fromOffset(0, ROW_H),
+				AutomaticSize = Enum.AutomaticSize.X,
 				Parent = line,
 			})
 
-			local valLbl = create("TextLabel", {
-				BackgroundTransparency = 1,
-				Text = tostring(val),
-				FontFace = NOTE_FONT,
-				TextColor3 = color or Theme.Text,
-				TextSize = 13,
-				TextXAlignment = Enum.TextXAlignment.Right,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				AnchorPoint = Vector2.new(1, 0),
-				Position = UDim2.new(1, 0, 0, 0),
-				Size = UDim2.new(0.45, 0, 1, 0),
-				Parent = line,
-			})
+			-- The value gets everything left over, aligned to the right
+			local valLbl = wrapped(tostring(val), color or Theme.Text, Enum.TextXAlignment.Right)
+			valLbl.AnchorPoint = Vector2.new(1, 0)
+			valLbl.Position = UDim2.fromScale(1, 0)
+
+			local function fit()
+				valLbl.Size = UDim2.new(1, -(nameLbl.AbsoluteSize.X + 10), 0, 0)
+			end
+			nameLbl:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+			fit()
 
 			items[name] = { frame = line, nameLbl = nameLbl, valLbl = valLbl }
 		end
@@ -1862,6 +1871,78 @@ end
 
 		function Tab:CreateStat(scfg)
 			scfg = scfg or {}
+
+			-- List view: compact bulleted rows in one element
+			--   el:Set(name, value, color)   el:Remove(name)   el:Clear()
+			if scfg.StatList or scfg.Statlist then
+				local limit = math.max(1, math.floor(scfg.ListAmount or scfg.listAmount or 10))
+				local list = newElement({ Kind = "Stat", Plain = true, Height = 0, AutoY = true })
+				local holder = list.Instance
+				create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = holder })
+				create("UIPadding", {
+					PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2),
+					PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), Parent = holder,
+				})
+
+				local rows, names, order = {}, {}, 0
+
+				function list:Remove(name)
+					name = tostring(name)
+					if not rows[name] then return end
+					rows[name].frame:Destroy()
+					rows[name] = nil
+					table.remove(names, table.find(names, name))
+				end
+
+				function list:Clear()
+					while names[1] do self:Remove(names[1]) end
+				end
+
+				function list:Set(name, value, color)
+					name = tostring(name)
+					local item = rows[name]
+					if not item then
+						-- full: drop the oldest row to make room
+						if #names >= limit then self:Remove(names[1]) end
+						order += 1
+						local frame = create("Frame", {
+							BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 18),
+							LayoutOrder = order, Parent = holder,
+						})
+						local function label(text, themeColor, x, width, align)
+							return create("TextLabel", {
+								BackgroundTransparency = 1, Text = text, FontFace = FONT_MAIN,
+								TextColor3 = themeColor, TextSize = 13, TextXAlignment = align,
+								TextTruncate = Enum.TextTruncate.AtEnd,
+								Position = x, Size = width, Parent = frame,
+							})
+						end
+						local left, right = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right
+						label("•", Theme.Accent, UDim2.fromOffset(0, 0), UDim2.new(0, 10, 1, 0), left)
+						label(name, Theme.SubText, UDim2.fromOffset(12, 0), UDim2.new(0.55, -12, 1, 0), left)
+						item = {
+							frame = frame,
+							value = label("-", Theme.Text, UDim2.fromScale(0.55, 0), UDim2.fromScale(0.45, 1), right),
+						}
+						rows[name] = item
+						table.insert(names, name)
+					end
+					if value ~= nil then item.value.Text = tostring(value) end
+					if color then
+						-- bound, so a theme change doesn't overwrite the custom color
+						scope:Bind(item.value, "TextColor3", function() return color end)
+						item.value.TextColor3 = color
+					end
+				end
+
+				function list:Get(name)
+					local item = rows[tostring(name)]
+					return item and item.value.Text
+				end
+
+				return list
+			end
+
 			local el = newElement({ Kind = "Stat", Height = 34 })
 			el:_addLabel({
 				Text = scfg.Name or "Stat", TextColor3 = Theme.SubText,
