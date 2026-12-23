@@ -581,6 +581,28 @@ local function makeResizable(frame, handle, minSize, maxSize, onResize)
 	end
 end
 
+-- Everything the library saves or loads lives in workspace/Mizzlib
+local FOLDER = "Mizzlib"
+local hasFolder = false
+pcall(function()
+	if not isfolder(FOLDER) then makefolder(FOLDER) end
+	hasFolder = isfolder(FOLDER)
+end)
+
+-- Asset ID (number or digits), rbx... string, or an image file in Mizzlib / workspace
+local function resolveImage(image)
+	if type(image) == "number" then return "rbxassetid://" .. image end
+	if type(image) ~= "string" or image == "" then return nil end
+	if image:match("^%d+$") then return "rbxassetid://" .. image end
+	if image:match("^rbx") then return image end
+	if not (getcustomasset and isfile) then return nil end
+	for _, path in { FOLDER .. "/" .. image, image } do
+		local ok, asset = pcall(function() return isfile(path) and getcustomasset(path) end)
+		if ok and asset then return asset end
+	end
+	return nil
+end
+
 local function getGuiParent()
 	if gethui then return gethui() end
 	local ok, cg = pcall(function()
@@ -927,6 +949,30 @@ function Library:CreateWindow(cfg)
 	corner(BG, 8)
 	stroke(BG, Theme.Stroke, STROKE_T)
 	addShadow(BG, 24, 0.4)
+
+	-- Background picture: an asset ID, or an image file in the executor's workspace folder
+	local backdrop = create("ImageLabel", {
+		Name = "Backdrop", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+		ScaleType = Enum.ScaleType.Crop, ZIndex = 0, Visible = false, Parent = BG,
+	})
+	corner(backdrop, 8)
+
+	-- transparency: 0 = solid picture, 1 = invisible. Pass nil as the image to remove it.
+	function Window:SetBackground(image, transparency)
+		local id = resolveImage(image)
+		if image and image ~= "" and not id then
+			warn("[VaehzUI] Background image not found: " .. tostring(image))
+		end
+		Window._bgImage = id and tostring(image) or ""
+		Window._bgTransparency = transparency or 0.6
+		backdrop.Image = id or ""
+		backdrop.ImageTransparency = transparency or 0.6
+		backdrop.Visible = id ~= nil
+		return id ~= nil or image == nil
+	end
+	if cfg.Background then
+		Window:SetBackground(cfg.Background, cfg.BackgroundImageTransparency)
+	end
 
 ----------------------------------------------------------------
 	-- TopBar Implementation
@@ -2114,7 +2160,7 @@ end
 			local row = el.Instance
 
 			el:_addLabel({
-				Text = slcfg.Name or "Slider",
+				Text = slcfg.Name or "Slider", TextSize = 13,
 				AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(0, 10, 0, 4),
 				Size = UDim2.new(1, -70, 0, 16),
 			})
@@ -2130,7 +2176,7 @@ end
 
 			local valBox = create("TextBox", {
 				BackgroundColor3 = Theme.Secondary, BorderSizePixel = 0, Text = format(value),
-				FontFace = FONT_TITLE, TextColor3 = Theme.Accent, TextSize = 12,
+				FontFace = FONT_TITLE, TextColor3 = Theme.Accent, TextSize = 11,
 				ClearTextOnFocus = false, AnchorPoint = Vector2.new(1, 0),
 				Position = UDim2.new(1, -10, 0, 3), Size = UDim2.fromOffset(52, 18), Parent = row,
 			})
@@ -2556,6 +2602,30 @@ end
 			return el
 		end
 
+		-- Image: asset ID or a file in Mizzlib. el:Set(image) changes it.
+		function Tab:CreateImage(icfg)
+			icfg = type(icfg) == "table" and icfg or { Image = icfg }
+			local el = newElement({ Kind = "Image", Height = icfg.Height or 120 })
+			local picture = create("ImageLabel", {
+				BackgroundTransparency = 1, Position = UDim2.fromOffset(4, 4),
+				Size = UDim2.new(1, -8, 1, -8), ScaleType = icfg.ScaleType or Enum.ScaleType.Fit,
+				Parent = el.Instance,
+			})
+			corner(picture, 4)
+			local current
+			function el:Set(image)
+				current = image
+				local id = resolveImage(image)
+				if image and image ~= "" and not id then
+					warn("[VaehzUI] Image not found: " .. tostring(image))
+				end
+				picture.Image = id or ""
+			end
+			function el:Get() return current end
+			el:Set(icfg.Image)
+			return el
+		end
+
 		function Tab:CreateThemeGrid(gcfg)
 			gcfg = gcfg or {}
 			local el = newElement({ Kind = "ThemeGrid", Plain = true, Height = 0, AutoY = true, Callback = gcfg.Callback })
@@ -2619,7 +2689,7 @@ end
 		local ELEMENT_METHODS = {
 			"CreateLabel", "CreateWarning", "CreateButton", "CreateStatList",
 			"CreateToggle", "CreateStat", "CreateSlider", "CreateTextbox",
-			"CreateColorPicker", "CreateDropdown", "CreateThemeGrid", "CreateKeybind",
+			"CreateColorPicker", "CreateDropdown", "CreateThemeGrid", "CreateKeybind", "CreateImage",
 		}
 		
 		-- Elements whose value can be saved with the Flag option
@@ -2890,10 +2960,11 @@ end
 	-- cfg.SaveSettings (default true), cfg.ConfigName
 	------------------------------------------------------------
 	local configName = tostring(cfg.ConfigName or cfg.Title or "default"):gsub("[^%w_%-]", "_")
-	local configFile = "VaehzUI_" .. configName .. ".json"
+	local oldFile = "VaehzUI_" .. configName .. ".json"
+	local configFile = hasFolder and (FOLDER .. "/" .. configName .. ".json") or oldFile
 	local canSave = cfg.SaveSettings ~= false and writefile ~= nil and readfile ~= nil and isfile ~= nil
 	local themeChosen, keyChosen, savePending = false, false, false
-	local positionChosen = false
+	local positionChosen, backgroundChosen = false, false
 
 	local function save()
 		savePending = false
@@ -2912,6 +2983,9 @@ end
 			Window._savedFlags[flag] = v
 		end
 		data.flags = Window._savedFlags
+		if backgroundChosen then
+			data.background, data.backgroundTransparency = Window._bgImage, Window._bgTransparency
+		end
 		pcall(function() writefile(configFile, HttpService:JSONEncode(data)) end)
 	end
 	local function queueSave()
@@ -2923,10 +2997,19 @@ end
 	table.insert(Window._cleanups, function() if savePending then save() end end)
 
 	if canSave then
+		pcall(function() -- copy a save from before the folder existed
+			if configFile ~= oldFile and not isfile(configFile) and isfile(oldFile) then
+				writefile(configFile, readfile(oldFile))
+			end
+		end)
 		pcall(function()
 			if not isfile(configFile) then return end
 			local data = HttpService:JSONDecode(readfile(configFile))
 			if type(data.flags) == "table" then Window._savedFlags = data.flags end
+			if type(data.background) == "string" then
+				Window:SetBackground(data.background, tonumber(data.backgroundTransparency))
+				backgroundChosen = true
+			end
 			local size = data.size
 			if type(size) == "table" and type(size[1]) == "number" and type(size[2]) == "number" then
 				WIN_W, WIN_H = size[1], size[2]
@@ -2955,6 +3038,7 @@ end
 	end
 
 	local settings, previousTab
+	local imageBox, fadeSlider
 
 	local function buildSettings()
 		settings = Window:CreateTab({ Name = "Settings", Icon = "gear", Hidden = true })
@@ -2975,6 +3059,37 @@ end
 		accent:_own(Window:OnThemeChanged(function(colors)
 			if accent:Get() ~= colors.Accent then accent:Set(colors.Accent, true) end
 		end))
+
+		local background = settings:CreateSection({ Name = "Background", Open = false })
+		background:CreateLabel("Put pictures in the Mizzlib folder, then type the file name (or an asset ID).")
+		imageBox = background:CreateTextbox({ Name = "Image", Default = Window._bgImage or "",
+			Placeholder = "picture.png", MaxWidth = 200, Callback = function(text)
+				if text == (Window._bgImage or "") then return end
+				if Window:SetBackground(text, Window._bgTransparency) then
+					backgroundChosen = true
+					queueSave()
+				else
+					Window:Notify({ Type = "Error", Content = "Image not found" })
+				end
+			end })
+		fadeSlider = background:CreateSlider({ Name = "Image transparency", Min = 0, Max = 1,
+			Increment = 0.05, Default = Window._bgTransparency or 0.6, Callback = function(value)
+				Window:SetBackground(Window._bgImage, value)
+				backgroundChosen = true
+				queueSave()
+			end })
+		background:CreateSlider({ Name = "Header and sidebar transparency", Min = 0, Max = 1,
+			Increment = 0.05, Default = scope.colors.SidebarTransparency, Callback = function(value)
+				Window:SetTheme({ HeaderTransparency = value, SidebarTransparency = value }, false)
+				themeChosen = true
+				queueSave()
+			end })
+		background:CreateButton({ Name = "Remove picture", Callback = function()
+			Window:SetBackground(nil)
+			imageBox:Set("")
+			backgroundChosen = true
+			queueSave()
+		end })
 
 		local share = settings:CreateSection({ Name = "Share theme", Open = false })
 		share:CreateButton({ Name = "Copy theme code", Callback = function()
@@ -3037,6 +3152,10 @@ end
 			positionPicker:Set(cfg.NotificationPosition or Library.NotificationPosition)
 			WIN_W, WIN_H, Window._sizeChosen = winSize.X, winSize.Y, false
 			BG.Size = UDim2.fromOffset(WIN_W, WIN_H)
+			Window:SetBackground(cfg.Background, cfg.BackgroundImageTransparency)
+			imageBox:Set(Window._bgImage)
+			fadeSlider:Set(Window._bgTransparency)
+			backgroundChosen = false
 			save() -- keeps the saved element values
 			Window:Notify({ Type = "Success", Content = "Settings reset" })
 		end })
