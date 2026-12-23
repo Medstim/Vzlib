@@ -451,8 +451,23 @@ local function hoverable(scope, trigger, inst, prop, normal, hover)
 	trigger.MouseLeave:Connect(function() hovered = false; scope:Update(inst, prop, TI) end)
 end
 
+-- Lucide icons (https://lucide.dev/icons), from notpoiu/lucide-roblox-direct.
+-- Needs getcustomasset; Roblox's built-in icons are used if it can't load.
+local Lucide
+pcall(function()
+	Lucide = loadstring(game:HttpGet("https://raw.githubusercontent.com/notpoiu/lucide-roblox-direct/refs/heads/main/source.lua"))()
+end)
+
+-- Roblox icon names that are called something else in Lucide
+local LUCIDE_NAMES = {
+	["gear"] = "settings",
+	["triangle-exclamation"] = "triangle-alert",
+	["chevron-small-down"] = "chevron-down",
+	["floppy-disk"] = "save",
+}
+
 local function icon(name, size, filled, color)
-	return create("TextLabel", {
+	local label = create("TextLabel", {
 		BackgroundTransparency = 1,
 		Text = name or "",
 		FontFace = Font.new(BUILDER_ICONS, filled and Enum.FontWeight.Bold or Enum.FontWeight.Regular),
@@ -460,6 +475,16 @@ local function icon(name, size, filled, color)
 		TextScaled = true,
 		Size = UDim2.fromOffset(size or 18, size or 18),
 	})
+	if Lucide and Lucide.GetFontAsset and name then
+		pcall(function()
+			local asset = Lucide.GetFontAsset(LUCIDE_NAMES[name] or name)
+			if asset then
+				label.FontFace = asset.FontFace
+				label.Text = asset.Text
+			end
+		end)
+	end
+	return label
 end
 
 local function runCleanups(list)
@@ -506,17 +531,20 @@ end
 -- Returns a cleanup function that releases the global input connections.
 -- Drag end is tracked on UserInputService so releasing outside the region
 -- no longer leaves the drag stuck.
-local function bindDrag(region, onUpdate)
+local function bindDrag(region, onUpdate, measure, onState)
+	measure = measure or region
 	local dragging = false
 	local function upd(inp)
-		local ap, sz = region.AbsolutePosition, region.AbsoluteSize
+		local ap, sz = measure.AbsolutePosition, measure.AbsoluteSize
 		local ax = math.clamp((inp.Position.X - ap.X) / sz.X, 0, 1)
 		local ay = math.clamp((inp.Position.Y - ap.Y) / sz.Y, 0, 1)
 		onUpdate(ax, ay)
 	end
 	region.InputBegan:Connect(function(inp)
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-			dragging = true; upd(inp)
+			dragging = true
+			if onState then onState(true) end
+			upd(inp)
 		end
 	end)
 	local changed = UserInputService.InputChanged:Connect(function(inp)
@@ -526,6 +554,7 @@ local function bindDrag(region, onUpdate)
 	end)
 	local ended = UserInputService.InputEnded:Connect(function(inp)
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			if dragging and onState then onState(false) end
 			dragging = false
 		end
 	end)
@@ -533,6 +562,70 @@ local function bindDrag(region, onUpdate)
 		changed:Disconnect()
 		ended:Disconnect()
 	end
+end
+
+-- Drag a corner handle to resize. The top-left corner stays where it is.
+local function makeResizable(frame, handle, minSize, maxSize, onResize)
+	local active, startPos, startSize, startFramePos
+	handle.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			active = inp
+			startPos = inp.Position
+			startSize = Vector2.new(frame.Size.X.Offset, frame.Size.Y.Offset)
+			startFramePos = frame.Position
+		end
+	end)
+	local changed = UserInputService.InputChanged:Connect(function(inp)
+		if not active then return end
+		local mouseMove = active.UserInputType == Enum.UserInputType.MouseButton1
+			and inp.UserInputType == Enum.UserInputType.MouseMovement
+		if not mouseMove and inp ~= active then return end
+
+		local delta = inp.Position - startPos
+		local limit = maxSize or frame.Parent.AbsoluteSize
+		local w = math.clamp(startSize.X + delta.X, minSize.X, math.max(minSize.X, limit.X))
+		local h = math.clamp(startSize.Y + delta.Y, minSize.Y, math.max(minSize.Y, limit.Y))
+		-- even steps, so half the change is a whole pixel
+		local dw = 2 * math.floor((w - startSize.X) / 2 + 0.5)
+		local dh = 2 * math.floor((h - startSize.Y) / 2 + 0.5)
+
+		frame.Size = UDim2.fromOffset(startSize.X + dw, startSize.Y + dh)
+		frame.Position = UDim2.new(
+			startFramePos.X.Scale, startFramePos.X.Offset + dw / 2,
+			startFramePos.Y.Scale, startFramePos.Y.Offset + dh / 2)
+		onResize(startSize.X + dw, startSize.Y + dh)
+	end)
+	local ended = UserInputService.InputEnded:Connect(function(inp)
+		if active and (inp == active or inp.UserInputType == Enum.UserInputType.MouseButton1) then
+			active = nil
+		end
+	end)
+	return function()
+		changed:Disconnect()
+		ended:Disconnect()
+	end
+end
+
+-- Everything the library saves or loads lives in workspace/Mizzlib
+local FOLDER = "Mizzlib"
+local hasFolder = false
+pcall(function()
+	if not isfolder(FOLDER) then makefolder(FOLDER) end
+	hasFolder = isfolder(FOLDER)
+end)
+
+-- Asset ID (number or digits), rbx... string, or an image file in Mizzlib / workspace
+local function resolveImage(image)
+	if type(image) == "number" then return "rbxassetid://" .. image end
+	if type(image) ~= "string" or image == "" then return nil end
+	if image:match("^%d+$") then return "rbxassetid://" .. image end
+	if image:match("^rbx") then return image end
+	if not (getcustomasset and isfile) then return nil end
+	for _, path in { FOLDER .. "/" .. image, image } do
+		local ok, asset = pcall(function() return isfile(path) and getcustomasset(path) end)
+		if ok and asset then return asset end
+	end
+	return nil
 end
 
 local function getGuiParent()
@@ -796,6 +889,9 @@ function Library:CreateWindow(cfg)
 	local WIN_W, WIN_H = winSize.X, winSize.Y
 
 	local Window = { Tabs = {}, _current = nil, _scope = scope, _overrides = overrides, _cleanups = {} }
+	Window.Flags = {}       -- Window.Flags.MyFlag:Get()
+	Window._savedFlags = {} -- values loaded from the config file
+	local tip               -- shared tooltip, created further down
 	Window.ErrorNotifications = cfg.ErrorNotifications ~= false
 	Window.OnError = cfg.OnError
 
@@ -878,6 +974,30 @@ function Library:CreateWindow(cfg)
 	corner(BG, 8)
 	stroke(BG, Theme.Stroke, STROKE_T)
 	addShadow(BG, 24, 0.4)
+
+	-- Background picture: an asset ID, or an image file in the executor's workspace folder
+	local backdrop = create("ImageLabel", {
+		Name = "Backdrop", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+		ScaleType = Enum.ScaleType.Crop, ZIndex = 0, Visible = false, Parent = BG,
+	})
+	corner(backdrop, 8)
+
+	-- transparency: 0 = solid picture, 1 = invisible. Pass nil as the image to remove it.
+	function Window:SetBackground(image, transparency)
+		local id = resolveImage(image)
+		if image and image ~= "" and not id then
+			warn("[VaehzUI] Background image not found: " .. tostring(image))
+		end
+		Window._bgImage = id and tostring(image) or ""
+		Window._bgTransparency = transparency or 0.6
+		backdrop.Image = id or ""
+		backdrop.ImageTransparency = transparency or 0.6
+		backdrop.Visible = id ~= nil
+		return id ~= nil or image == nil
+	end
+	if cfg.Background then
+		Window:SetBackground(cfg.Background, cfg.BackgroundImageTransparency)
+	end
 
 ----------------------------------------------------------------
 	-- TopBar Implementation
@@ -993,9 +1113,10 @@ function Library:CreateWindow(cfg)
 			bindingKey = false
 			if inp.KeyCode ~= Enum.KeyCode.Escape then currentToggleKey = inp.KeyCode end
 			if onKeyBound then onKeyBound() end
-		elseif not gp and inp.KeyCode == currentToggleKey then
+		elseif not gp and not Window._capturing and inp.KeyCode == currentToggleKey then
 			hidden = not hidden
 			Window.Instance.Visible = not hidden
+			if Window._panel then Window._panel.Visible = not hidden and Window._panelOpen end
 		end
 	end)
 
@@ -1126,6 +1247,28 @@ function Library:CreateWindow(cfg)
 
 	table.insert(Window._cleanups, makeDraggable(BG, TopBar))
 
+	local resizeGrip
+	if cfg.Resizable ~= false then
+		resizeGrip = create("TextButton", {
+			Name = "ResizeGrip", Text = "", AutoButtonColor = false, BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1),
+			Size = UDim2.fromOffset(20, 20), ZIndex = 30, Parent = BG,
+		})
+		for _, p in { Vector2.new(13, 13), Vector2.new(8, 13), Vector2.new(13, 8) } do
+			create("Frame", {
+				BackgroundColor3 = Theme.SubText, BorderSizePixel = 0,
+				Position = UDim2.fromOffset(p.X, p.Y), Size = UDim2.fromOffset(3, 3),
+				ZIndex = 31, Parent = resizeGrip,
+			})
+		end
+		local minSize = cfg.MinSize or Vector2.new(math.min(520, WIN_W), math.min(320, WIN_H))
+		table.insert(Window._cleanups, makeResizable(BG, resizeGrip, minSize, cfg.MaxSize, function(w, h)
+			WIN_W, WIN_H = w, h
+			Window._sizeChosen = true
+			if Window._queueSave then Window._queueSave() end
+		end))
+	end
+
 	local destroyed = false
 	function Window:Destroy()
 		if destroyed then return end
@@ -1142,6 +1285,7 @@ function Library:CreateWindow(cfg)
 	local minimized = false
 	local function setMinimized(state)
 		minimized = state
+		if resizeGrip then resizeGrip.Visible = not minimized end
 		if minimized then Body.Visible = false end
 		tween(BG, TI_S, { Size = UDim2.fromOffset(WIN_W, minimized and 45 or WIN_H) })
 		if not minimized then
@@ -1187,8 +1331,8 @@ function Library:CreateWindow(cfg)
 
 		local pageWrap = create("CanvasGroup", {
 			Name = "Page", BackgroundTransparency = 1, BorderSizePixel = 0,
-			Size = UDim2.new(1, 0, 1, 0), Visible = false, GroupTransparency = 0,
-			Parent = Content,
+			Size = UDim2.new(1, 0, 1, 0), Visible = tcfg.Parent ~= nil, GroupTransparency = 0,
+			Parent = tcfg.Parent or Content,
 		})
 		local page = create("ScrollingFrame", {
 			BackgroundTransparency = 1, BorderSizePixel = 0,
@@ -1207,7 +1351,7 @@ function Library:CreateWindow(cfg)
 		local function select()
 			if Window._current == Tab then return end
 			for _, t in Window.Tabs do
-				if t ~= Tab then t._wrap.Visible = false end
+				if t ~= Tab and not t._popup then t._wrap.Visible = false end
 				tween(t._btn, TI, { BackgroundTransparency = 1 })
 				tween(t._icon, TI, { TextColor3 = Theme.SubText })
 				tween(t._name, TI, { TextColor3 = Theme.SubText })
@@ -1235,7 +1379,8 @@ function Library:CreateWindow(cfg)
 
 		Tab._btn, Tab._icon, Tab._name, Tab._page, Tab._wrap, Tab._select = btn, ic, nameLbl, page, pageWrap, select
 		table.insert(Window.Tabs, Tab)
-		if tcfg.Hidden then
+		Tab._popup = tcfg.Parent ~= nil
+		if tcfg.Hidden or Tab._popup then
 			btn.Visible = false
 		elseif not Window._current then
 			select()
@@ -1500,7 +1645,7 @@ function Library:CreateWindow(cfg)
 
 		function Tab:CreateButton(bcfg)
 			bcfg = bcfg or {}
-			local el = newElement({ Kind = "Button", Class = "TextButton", Height = 36, Callback = bcfg.Callback })
+			local el = newElement({ Kind = "Button", Class = "TextButton", Height = 30, Callback = bcfg.Callback })
 			local btnEl = el.Instance
 
 			el:_addLabel({
@@ -1526,7 +1671,7 @@ function Tab:CreateStatList(scfg)
 
 	local TWEEN = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
-	local HEADER_H = 36
+	local HEADER_H = 30
 	local OUTER = 8       -- gap between paper and element edges
 	local PAD_Y = 6       -- paper top/bottom padding
 	local ROW_H = 20
@@ -1553,7 +1698,7 @@ function Tab:CreateStatList(scfg)
 	end
 
 	local leftX = hasIcon and 34 or 12
-	create("TextLabel", {
+	local title = create("TextLabel", {
 		BackgroundTransparency = 1,
 		Text = scfg.Name or "Notes",
 		FontFace = FONT_MAIN,
@@ -1567,6 +1712,8 @@ function Tab:CreateStatList(scfg)
 		Size = UDim2.new(1, -(leftX + 34), 1, 0),
 		Parent = header,
 	})
+
+	el._label, el._name = title, title.Text
 
 	local chev = icon("chevron-small-down", 16, false, Theme.SubText)
 	chev.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1743,7 +1890,7 @@ function Tab:CreateToggle(tocfg)
 	local el = newElement({ 
 		Kind = "Toggle", 
 		Class = "TextButton", 
-		Height = hasDesc and 0 or 36, 
+		Height = hasDesc and 0 or 30, 
 		AutoY = hasDesc,
 		Callback = tocfg.Callback 
 	})
@@ -1751,8 +1898,8 @@ function Tab:CreateToggle(tocfg)
 
 	if hasDesc then
 		create("UIPadding", {
-			PaddingTop = UDim.new(0, 8),
-			PaddingBottom = UDim.new(0, 8),
+			PaddingTop = UDim.new(0, 5),
+			PaddingBottom = UDim.new(0, 5),
 			PaddingLeft = UDim.new(0, 10),
 			PaddingRight = UDim.new(0, 10),
 			Parent = row,
@@ -1787,7 +1934,7 @@ function Tab:CreateToggle(tocfg)
 		LayoutOrder = 1,
 		Parent = textContainer,
 	})
-	el._label = titleLbl
+	el._label, el._name = titleLbl, titleLbl.Text
 
 	if hasDesc then
 		create("TextLabel", {
@@ -1810,22 +1957,22 @@ function Tab:CreateToggle(tocfg)
 		BackgroundColor3 = state and Theme.Accent or Theme.Off,
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, hasDesc and 0 or -10, 0.5, 0),
-		Size = UDim2.fromOffset(40, 20),
+		Size = UDim2.fromOffset(36, 18),
 		BorderSizePixel = 0,
 		Parent = row,
 	})
-	corner(track, 10)
+	corner(track, 9)
 	scope:Bind(track, "BackgroundColor3", function(c) return state and c.Accent or c.Off end)
 
 	local knob = create("Frame", {
 		BackgroundColor3 = Theme.Knob,
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = state and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0),
-		Size = UDim2.fromOffset(16, 16),
+		Position = state and UDim2.new(1, -16, 0.5, 0) or UDim2.new(0, 2, 0.5, 0),
+		Size = UDim2.fromOffset(14, 14),
 		BorderSizePixel = 0,
 		Parent = track,
 	})
-	corner(knob, 8)
+	corner(knob, 7)
 
 	-- Loop option: runs every Interval seconds while the toggle is on.
 	-- One thread per toggle, so flipping it quickly can never stack loops.
@@ -1855,16 +2002,87 @@ function Tab:CreateToggle(tocfg)
 	function el:Set(v)
 		state = v
 		tween(track, TI, { BackgroundColor3 = state and Theme.Accent or Theme.Off })
-		tween(knob, TI, { Position = state and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0) })
+		tween(knob, TI, { Position = state and UDim2.new(1, -16, 0.5, 0) or UDim2.new(0, 2, 0.5, 0) })
 		self:_fire(state)
 		startLoop()
 	end
 	function el:Get() return state end
 
-	row.Activated:Connect(function() el:Set(not state) end)
+	row.Activated:Connect(function()
+		if not el:IsLocked() then el:Set(not state) end
+	end)
+
+	-- ToggleKey option: Enum.KeyCode.F or "F" flips the toggle from the keyboard
+	local toggleKey = tocfg.ToggleKey
+	if type(toggleKey) == "string" then
+		local ok, key = pcall(function() return Enum.KeyCode[toggleKey:upper()] end)
+		if not ok then ok, key = pcall(function() return Enum.KeyCode[toggleKey] end) end
+		toggleKey = ok and key or nil
+		if not toggleKey then warn("[VaehzUI] Unknown ToggleKey: " .. tocfg.ToggleKey) end
+	end
+	if toggleKey then
+		-- a key the user picked earlier wins over the script's default
+		local keySlot = tocfg.Flag and (tocfg.Flag .. "__key")
+		local savedName = keySlot and Window._savedFlags[keySlot]
+		if type(savedName) == "string" then
+			local ok, key = pcall(function() return Enum.KeyCode[savedName] end)
+			if ok and key then toggleKey = key end
+		end
+
+		local capturing = false
+		textContainer.Size = UDim2.new(1, -132, 1, 0)
+		local badge = create("TextButton", {
+			BackgroundColor3 = Theme.Secondary, BorderSizePixel = 0, AutoButtonColor = false,
+			FontFace = FONT_TITLE, TextColor3 = Theme.SubText, TextSize = 11,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, hasDesc and -44 or -54, 0.5, 0),
+			Size = UDim2.fromOffset(66, 16), Parent = row,
+		})
+		corner(badge, 4)
+		stroke(badge, Theme.Stroke, STROKE_T)
+
+		local function show()
+			badge.Text = capturing and "Press..." or (toggleKey == Enum.KeyCode.Unknown and "None" or toggleKey.Name)
+		end
+		local function stopCapture()
+			capturing = false
+			task.defer(function() Window._capturing = false end) -- ignore the press that was just bound
+			show()
+		end
+		show()
+
+		badge.Activated:Connect(function()
+			if el:IsLocked() or Window._capturing then return end
+			capturing, Window._capturing = true, true
+			show()
+		end)
+		el._onLock = function() if capturing then stopCapture() end end
+
+		el:_own(UserInputService.InputBegan:Connect(function(inp, gp)
+			if inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
+			if capturing then
+				if inp.KeyCode ~= Enum.KeyCode.Escape then
+					toggleKey = inp.KeyCode == Enum.KeyCode.Backspace and Enum.KeyCode.Unknown or inp.KeyCode
+					if keySlot then
+						Window._savedFlags[keySlot] = toggleKey.Name
+						if Window._queueSave then Window._queueSave() end
+					end
+				end
+				stopCapture()
+			elseif not gp and not bindingKey and not Window._capturing and not el:IsLocked()
+				and toggleKey ~= Enum.KeyCode.Unknown and inp.KeyCode == toggleKey then
+				el:Set(not state)
+			end
+		end))
+		el:_own(function() if capturing then stopCapture() end end)
+	end
 	if state then
-		el:_fire(true)
-		task.defer(startLoop) -- lets the rest of your script set up first
+		-- deferred so the toggle is returned before its callback runs; no popup on load
+		task.defer(function()
+			if not isOn() then return end
+			safeCall(Window, ("Toggle '%s'"):format(tostring(el._name)), tocfg.Callback, true)
+			startLoop()
+		end)
 	end
 	return el
 end
@@ -1943,7 +2161,7 @@ end
 				return list
 			end
 
-			local el = newElement({ Kind = "Stat", Height = 34 })
+			local el = newElement({ Kind = "Stat", Height = 30 })
 			el:_addLabel({
 				Text = scfg.Name or "Stat", TextColor3 = Theme.SubText,
 				Size = UDim2.new(0.5, -10, 1, 0),
@@ -1965,12 +2183,12 @@ end
 			local min, max = slcfg.Min or 0, slcfg.Max or 100
 			local inc = slcfg.Increment or 1
 			local value = math.clamp(slcfg.Default or min, min, max)
-			local el = newElement({ Kind = "Slider", Height = 50, Callback = slcfg.Callback })
+			local el = newElement({ Kind = "Slider", Height = 42, Callback = slcfg.Callback })
 			local row = el.Instance
 
 			el:_addLabel({
-				Text = slcfg.Name or "Slider",
-				AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(0, 10, 0, 6),
+				Text = slcfg.Name or "Slider", TextSize = 13,
+				AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(0, 10, 0, 4),
 				Size = UDim2.new(1, -70, 0, 16),
 			})
 
@@ -1985,16 +2203,16 @@ end
 
 			local valBox = create("TextBox", {
 				BackgroundColor3 = Theme.Secondary, BorderSizePixel = 0, Text = format(value),
-				FontFace = FONT_TITLE, TextColor3 = Theme.Accent, TextSize = 14,
+				FontFace = FONT_TITLE, TextColor3 = Theme.Accent, TextSize = 11,
 				ClearTextOnFocus = false, AnchorPoint = Vector2.new(1, 0),
-				Position = UDim2.new(1, -10, 0, 4), Size = UDim2.fromOffset(56, 20), Parent = row,
+				Position = UDim2.new(1, -10, 0, 3), Size = UDim2.fromOffset(52, 18), Parent = row,
 			})
 			corner(valBox, 4)
 			local boxStroke = stroke(valBox, Theme.Stroke, STROKE_T)
 
 			local track = create("Frame", {
 				BackgroundColor3 = Theme.Off, AnchorPoint = Vector2.new(0, 0.5),
-				Position = UDim2.new(0, 10, 1, -14), Size = UDim2.new(1, -20, 0, 6),
+				Position = UDim2.new(0, 10, 1, -11), Size = UDim2.new(1, -20, 0, 6),
 				BorderSizePixel = 0, Parent = row,
 			})
 			corner(track, 3)
@@ -2015,16 +2233,29 @@ end
 			corner(knob, 7)
 			scope:Bind(knob, "BackgroundColor3", "Knob")
 
-			local function apply(alpha, fire)
+			local function apply(alpha, fire, onlyIfChanged)
 				local raw = min + (max - min) * alpha
-				value = math.clamp(math.floor(raw / inc + 0.5) * inc, min, max)
+				local new = math.clamp(math.floor(raw / inc + 0.5) * inc, min, max)
+				new = tonumber(string.format("%.10g", new)) -- no 0.30000000000000004
+				if onlyIfChanged and new == value then fire = false end
+				value = new
 				local a = (max - min) == 0 and 0 or (value - min) / (max - min)
 				fill.Size = UDim2.new(a, 0, 1, 0)
 				knob.Position = UDim2.new(a, 0, 0.5, 0)
 				valBox.Text = format(value)
 				if fire then el:_fire(value) end
 			end
-			el:_own(bindDrag(track, function(ax) apply(ax, true) end))
+			-- much larger click area than the thin bar, a little wider than it too
+			local hit = create("TextButton", {
+				Name = "SliderHit", Text = "", AutoButtonColor = false, BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 2, 1, -11),
+				Size = UDim2.new(1, -4, 0, 20), ZIndex = 3, Parent = row,
+			})
+			local function grab(active)
+				page.ScrollingEnabled = not active -- stops the page scrolling under your finger
+				tween(knob, TI, { Size = UDim2.fromOffset(active and 16 or 14, active and 16 or 14) })
+			end
+			el:_own(bindDrag(hit, function(ax) apply(ax, true, true) end, track, grab))
 
 			valBox.Focused:Connect(function()
 				boxStroke.Transparency = 0.1
@@ -2053,14 +2284,14 @@ end
 
 		function Tab:CreateTextbox(txcfg)
 			txcfg = txcfg or {}
-			local el = newElement({ Kind = "Textbox", Height = 36, Callback = txcfg.Callback })
+			local el = newElement({ Kind = "Textbox", Height = 30, Callback = txcfg.Callback })
 			local row = el.Instance
 
 			el:_addLabel({ Text = txcfg.Name or "Textbox", Size = UDim2.new(0.4, -10, 1, 0) })
 
 			local boxWrap = create("Frame", {
 				BackgroundColor3 = Theme.Secondary, AnchorPoint = Vector2.new(1, 0.5),
-				Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.new(0, 0, 0, 24),
+				Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.new(0, 0, 0, 22),
 				AutomaticSize = Enum.AutomaticSize.X, ClipsDescendants = true,
 				BorderSizePixel = 0, Parent = row,
 			}, {
@@ -2104,11 +2335,11 @@ end
 			local color = ccfg.Default or Color3.fromRGB(255, 0, 0)
 			local h, s, v = color:ToHSV()
 
-			local el = newElement({ Kind = "ColorPicker", Height = 36, Callback = ccfg.Callback })
+			local el = newElement({ Kind = "ColorPicker", Height = 30, Callback = ccfg.Callback })
 			local row = el.Instance
 			row.ClipsDescendants = true
 
-			local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 36), Parent = row })
+			local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), Parent = row })
 			el:_addLabel({ Text = ccfg.Name or "Color", Size = UDim2.new(1, -60, 1, 0), Parent = header })
 			local swatch = create("Frame", {
 				BackgroundColor3 = color, AnchorPoint = Vector2.new(1, 0.5),
@@ -2118,7 +2349,7 @@ end
 			corner(swatch, 4); stroke(swatch, Theme.Stroke, 0.4)
 
 			local body = create("Frame", {
-				BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 36),
+				BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 30),
 				Size = UDim2.new(1, 0, 0, 130), Visible = false, Parent = row,
 			})
 			create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), Parent = body })
@@ -2183,7 +2414,7 @@ end
 			local function setOpen(state)
 				open = state
 				if open then body.Visible = true end
-				tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and 172 or 36) })
+				tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and 166 or 30) })
 				if not open then task.delay(0.12, function() if not open then body.Visible = false end end) end
 			end
 			header.Activated:Connect(function() setOpen(not open) end)
@@ -2205,11 +2436,11 @@ end
 				else selected[dcfg.Default] = true end
 			end
 
-			local el = newElement({ Kind = "Dropdown", Height = 36, Callback = dcfg.Callback })
+			local el = newElement({ Kind = "Dropdown", Height = 30, Callback = dcfg.Callback })
 			local row = el.Instance
 			row.ClipsDescendants = true
 
-			local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 36), Parent = row })
+			local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), Parent = row })
 			el:_addLabel({
 				Text = dcfg.Name or "Dropdown",
 				TextTruncate = Enum.TextTruncate.AtEnd,
@@ -2231,7 +2462,7 @@ end
 			local MAX_VISIBLE = dcfg.MaxVisible or 6
 			local list = create("ScrollingFrame", {
 				BackgroundTransparency = 1, BorderSizePixel = 0,
-				Position = UDim2.new(0, 0, 0, 36),
+				Position = UDim2.new(0, 0, 0, 30),
 				Size = UDim2.new(1, 0, 0, 0),
 				CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 				ScrollBarThickness = 2, ScrollBarImageColor3 = Theme.Stroke,
@@ -2305,14 +2536,14 @@ end
 
 			local function openHeight()
 				local n = math.min(#options, MAX_VISIBLE)
-				if n == 0 then return 44 end
-				return 36 + (n * 28) + ((n - 1) * 2) + 8
+				if n == 0 then return 38 end
+				return 30 + (n * 28) + ((n - 1) * 2) + 8
 			end
 
 			function toggle(force)
 				if force ~= nil then open = force else open = not open end
-				if open then list.Visible = true; list.Size = UDim2.new(1, 0, 0, openHeight() - 36) end
-				tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and openHeight() or 36) })
+				if open then list.Visible = true; list.Size = UDim2.new(1, 0, 0, openHeight() - 30) end
+				tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and openHeight() or 30) })
 				tween(chev, TI, { Rotation = open and 180 or 0 })
 				if not open then task.delay(0.12, function() if not open then list.Visible = false end end) end
 			end
@@ -2338,6 +2569,90 @@ end
 			rebuild()
 			return el
 		end
+		-- Keybind: Callback(key) runs on press. Esc cancels, Backspace clears.
+		function Tab:CreateKeybind(kcfg)
+			kcfg = kcfg or {}
+			local key = kcfg.Default or Enum.KeyCode.Unknown
+			local capturing = false
+			local el = newElement({ Kind = "Keybind", Class = "TextButton", Height = 30, Callback = kcfg.Callback })
+			local row = el.Instance
+
+			el:_addLabel({ Text = kcfg.Name or "Keybind", Size = UDim2.new(1, -120, 1, 0) })
+			local keyLbl = create("TextLabel", {
+				BackgroundColor3 = Theme.Secondary, BorderSizePixel = 0,
+				FontFace = FONT_TITLE, TextColor3 = Theme.Accent, TextSize = 12,
+				AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
+				Size = UDim2.fromOffset(80, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row,
+			})
+			corner(keyLbl, 5)
+
+			local function show()
+				keyLbl.Text = capturing and "Press key..." or (key == Enum.KeyCode.Unknown and "None" or key.Name)
+			end
+			local function stopCapture()
+				capturing = false
+				task.defer(function() Window._capturing = false end)
+				show()
+			end
+
+			function el:Set(newKey)
+				if type(newKey) == "string" then newKey = Enum.KeyCode[newKey] end
+				key = newKey or Enum.KeyCode.Unknown
+				show()
+			end
+			function el:Get() return key end
+
+			row.Activated:Connect(function()
+				if el:IsLocked() or Window._capturing then return end
+				capturing, Window._capturing = true, true
+				show()
+			end)
+			el._onLock = function() if capturing then stopCapture() end end
+
+			local conn = UserInputService.InputBegan:Connect(function(inp, gp)
+				if inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
+				if capturing then
+					if inp.KeyCode == Enum.KeyCode.Backspace then
+						el:Set(Enum.KeyCode.Unknown)
+					elseif inp.KeyCode ~= Enum.KeyCode.Escape then
+						el:Set(inp.KeyCode)
+					end
+					stopCapture()
+				elseif not gp and not Window._capturing and not el:IsLocked()
+					and key ~= Enum.KeyCode.Unknown and inp.KeyCode == key then
+					el:_fire(key)
+				end
+			end)
+			el:_own(conn)
+			el:_own(function() if capturing then stopCapture() end end)
+			show()
+			return el
+		end
+
+		-- Image: asset ID or a file in Mizzlib. el:Set(image) changes it.
+		function Tab:CreateImage(icfg)
+			icfg = type(icfg) == "table" and icfg or { Image = icfg }
+			local el = newElement({ Kind = "Image", Height = icfg.Height or 120 })
+			local picture = create("ImageLabel", {
+				BackgroundTransparency = 1, Position = UDim2.fromOffset(4, 4),
+				Size = UDim2.new(1, -8, 1, -8), ScaleType = icfg.ScaleType or Enum.ScaleType.Fit,
+				Parent = el.Instance,
+			})
+			corner(picture, 4)
+			local current
+			function el:Set(image)
+				current = image
+				local id = resolveImage(image)
+				if image and image ~= "" and not id then
+					warn("[VaehzUI] Image not found: " .. tostring(image))
+				end
+				picture.Image = id or ""
+			end
+			function el:Get() return current end
+			el:Set(icfg.Image)
+			return el
+		end
+
 		function Tab:CreateThemeGrid(gcfg)
 			gcfg = gcfg or {}
 			local el = newElement({ Kind = "ThemeGrid", Plain = true, Height = 0, AutoY = true, Callback = gcfg.Callback })
@@ -2401,14 +2716,67 @@ end
 		local ELEMENT_METHODS = {
 			"CreateLabel", "CreateWarning", "CreateButton", "CreateStatList",
 			"CreateToggle", "CreateStat", "CreateSlider", "CreateTextbox",
-			"CreateColorPicker", "CreateDropdown", "CreateThemeGrid",
+			"CreateColorPicker", "CreateDropdown", "CreateThemeGrid", "CreateKeybind", "CreateImage",
 		}
 		
-		-- Adds the Tooltip option to every element that takes a config table
+		-- Elements whose value can be saved with the Flag option
+		local FLAG_TYPES = {
+			CreateToggle = { boolean = true }, CreateSlider = { number = true },
+			CreateTextbox = { string = true }, CreateColorPicker = { Color3 = true },
+			CreateDropdown = { string = true, number = true, table = true },
+			CreateKeybind = { EnumItem = true },
+		}
+
+		local function decodeFlag(name, saved)
+			if name == "CreateColorPicker" and type(saved) == "table" then
+				local ok, color = pcall(Color3.fromHex, saved.color)
+				saved = ok and color or nil
+			elseif name == "CreateKeybind" and type(saved) == "string" then
+				local ok, key = pcall(function() return Enum.KeyCode[saved] end)
+				saved = ok and key or nil
+			end
+			if FLAG_TYPES[name][typeof(saved)] then return saved end
+			return nil
+		end
+
+		-- Adds the Tooltip, Notification and Flag options to every element that takes a config table
 		for _, name in ipairs(ELEMENT_METHODS) do
 			local original = Tab[name]
 			Tab[name] = function(self, ecfg, ...)
+				local flag = type(ecfg) == "table" and FLAG_TYPES[name] and ecfg.Flag
+				local saved
+				if flag then
+					saved = decodeFlag(name, Window._savedFlags[flag])
+					if saved ~= nil then
+						ecfg = table.clone(ecfg)
+						ecfg.Default = saved
+					end
+				end
+
 				local el = original(self, ecfg, ...)
+
+				if flag then
+					if Window.Flags[flag] then warn("[VaehzUI] Duplicate Flag: " .. tostring(flag)) end
+					Window.Flags[flag] = el
+					el._decode = function(value) return decodeFlag(name, value) end
+					el._isToggle = name == "CreateToggle"
+					el._fireOnLoad = name == "CreateTextbox" or name == "CreateDropdown"
+					local fire, set = el._fire, el.Set
+					local function changed()
+						if Window._queueSave then Window._queueSave() end
+					end
+					function el:_fire(...) fire(self, ...); changed() end
+					function el:Set(...) set(self, ...); changed() end
+
+					-- run the callback with the restored value (toggles do this themselves)
+					if saved ~= nil and name ~= "CreateToggle" and name ~= "CreateKeybind" then
+						task.defer(function()
+							if el._destroyed then return end
+							safeCall(Window, ("%s '%s'"):format(el._kind, tostring(el._name)), ecfg.Callback, el:Get())
+						end)
+					end
+				end
+
 				if type(ecfg) == "table" then
 					if ecfg.Tooltip then el:SetTooltip(ecfg.Tooltip) end
 					-- set after creation, so a Default = true toggle doesn't pop up on load
@@ -2424,7 +2792,7 @@ end
 			if type(scfg) == "string" then scfg = { Name = scfg } end
 			scfg = scfg or {}
 		
-			local HEADER_H, PAD = 36, 8
+			local HEADER_H, PAD = 30, 8
 			local open = scfg.Open ~= false
 		
 			Tab._orders[parent] = (Tab._orders[parent] or 0) + 1
@@ -2600,7 +2968,7 @@ end
 	Window.Instance = BG
 
 	-- One shared tooltip, parented to the ScreenGui so the window can't clip it
-	local tip = create("TextLabel", {
+	tip = create("TextLabel", {
 		Name = "Tooltip", Visible = false, ZIndex = 100, BorderSizePixel = 0,
 		BackgroundColor3 = scope.refs.Secondary, TextColor3 = scope.refs.Text,
 		FontFace = FONT_MAIN, TextSize = 12, TextWrapped = true,
@@ -2622,10 +2990,11 @@ end
 	-- cfg.SaveSettings (default true), cfg.ConfigName
 	------------------------------------------------------------
 	local configName = tostring(cfg.ConfigName or cfg.Title or "default"):gsub("[^%w_%-]", "_")
-	local configFile = "VaehzUI_" .. configName .. ".json"
+	local oldFile = "VaehzUI_" .. configName .. ".json"
+	local configFile = hasFolder and (FOLDER .. "/" .. configName .. ".json") or oldFile
 	local canSave = cfg.SaveSettings ~= false and writefile ~= nil and readfile ~= nil and isfile ~= nil
 	local themeChosen, keyChosen, savePending = false, false, false
-	local positionChosen = false
+	local positionChosen, backgroundChosen = false, false
 
 	local function save()
 		savePending = false
@@ -2633,6 +3002,20 @@ end
 		local data = themeChosen and encodeTheme(scope.colors) or {}
 		if keyChosen then data.key = currentToggleKey.Name end
 		if positionChosen then data.position = Window.NotificationPosition end
+		if Window._sizeChosen then data.size = { WIN_W, WIN_H } end
+		for flag, el in Window.Flags do
+			local v = el:Get()
+			if typeof(v) == "Color3" then
+				v = { color = v:ToHex() }
+			elseif typeof(v) == "EnumItem" then
+				v = v.Name
+			end
+			Window._savedFlags[flag] = v
+		end
+		data.flags = Window._savedFlags
+		if backgroundChosen then
+			data.background, data.backgroundTransparency = Window._bgImage, Window._bgTransparency
+		end
 		pcall(function() writefile(configFile, HttpService:JSONEncode(data)) end)
 	end
 	local function queueSave()
@@ -2640,12 +3023,29 @@ end
 		savePending = true
 		task.delay(0.5, function() if savePending then save() end end)
 	end
+	Window._queueSave = queueSave
 	table.insert(Window._cleanups, function() if savePending then save() end end)
 
 	if canSave then
+		pcall(function() -- copy a save from before the folder existed
+			if configFile ~= oldFile and not isfile(configFile) and isfile(oldFile) then
+				writefile(configFile, readfile(oldFile))
+			end
+		end)
 		pcall(function()
 			if not isfile(configFile) then return end
 			local data = HttpService:JSONDecode(readfile(configFile))
+			if type(data.flags) == "table" then Window._savedFlags = data.flags end
+			if type(data.background) == "string" then
+				Window:SetBackground(data.background, tonumber(data.backgroundTransparency))
+				backgroundChosen = true
+			end
+			local size = data.size
+			if type(size) == "table" and type(size[1]) == "number" and type(size[2]) == "number" then
+				WIN_W, WIN_H = size[1], size[2]
+				BG.Size = UDim2.fromOffset(WIN_W, WIN_H)
+				Window._sizeChosen = true
+			end
 			local patch = decodeTheme(data)
 			if patch then
 				Window:SetTheme(patch, false)
@@ -2667,12 +3067,185 @@ end
 		if onKeyBound then onKeyBound() end
 	end
 
-	local settings, previousTab
+	----------------------------------------------------------------
+	-- Script configs: named snapshots of every element with a Flag
+	-- Saved in Mizzlib/configs/<game id>/<name>.json
+	----------------------------------------------------------------
+	local configDir = FOLDER .. "/configs/" .. tostring(game.GameId)
+	local canConfig = hasFolder and writefile and readfile and isfile and listfiles and delfile
+
+	local function configPath(name)
+		name = tostring(name or ""):gsub("[^%w_%- ]", "_"):match("^%s*(.-)%s*$")
+		if name == "" or not canConfig then return nil end
+		return configDir .. "/" .. name .. ".json", name
+	end
+
+	pcall(function() -- copy configs saved under the old window-name folder
+		local oldDir = FOLDER .. "/configs/" .. configName
+		if not canConfig or isfolder(configDir) or not isfolder(oldDir) then return end
+		makefolder(configDir)
+		for _, path in listfiles(oldDir) do
+			local file = path:match("([^/\\]+%.json)$")
+			if file then writefile(configDir .. "/" .. file, readfile(oldDir .. "/" .. file)) end
+		end
+	end)
+
+	function Window:ListConfigs()
+		local names = {}
+		pcall(function()
+			for _, path in listfiles(configDir) do
+				local name = path:match("([^/\\]+)%.json$")
+				if name then table.insert(names, name) end
+			end
+		end)
+		table.sort(names)
+		return names
+	end
+
+	function Window:SaveConfig(name)
+		local path = configPath(name)
+		if not path then return false end
+		return (pcall(function()
+			for _, dir in { FOLDER .. "/configs", configDir } do
+				if not isfolder(dir) then makefolder(dir) end
+			end
+			local values = {}
+			for flag, el in Window.Flags do
+				local v = el:Get()
+				if typeof(v) == "Color3" then
+					v = { color = v:ToHex() }
+				elseif typeof(v) == "EnumItem" then
+					v = v.Name
+				end
+				values[flag] = v
+			end
+			writefile(path, HttpService:JSONEncode(values))
+		end))
+	end
+
+	function Window:LoadConfig(name)
+		local path = configPath(name)
+		if not path then return false end
+		local ok, values = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
+		if not ok or type(values) ~= "table" then return false end
+		for flag, el in Window.Flags do
+			local value
+			if values[flag] ~= nil then value = el._decode(values[flag]) end
+			-- leave toggles alone if they already match, so nothing runs twice
+			if value ~= nil and not (el._isToggle and el:Get() == value) then
+				task.spawn(function()
+					el:Set(value)
+					if el._fireOnLoad then el:_fire(el:Get()) end
+				end)
+			end
+		end
+		return true
+	end
+
+	function Window:DeleteConfig(name)
+		local path = configPath(name)
+		if not path or not isfile(path) then return false end
+		return (pcall(delfile, path))
+	end
+
+	local settings, panel
+	local imageBox, fadeSlider
+
+	-- Floating settings window with its own title bar and close button
+	local function setPanel(open)
+		Window._panelOpen = open
+		panel.Visible = open and not hidden
+	end
+
+	local function buildPanel()
+		local screen = ScreenGui.AbsoluteSize
+		panel = create("CanvasGroup", {
+			Name = "SettingsWindow", Active = true, Visible = false,
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 40, 0.5, 20),
+			Size = UDim2.fromOffset(math.min(520, screen.X - 20), math.min(400, screen.Y - 80)),
+			BackgroundColor3 = scope.refs.Background, BackgroundTransparency = 0.2, BorderSizePixel = 0, Parent = ScreenGui,
+		})
+		corner(panel, 8)
+		stroke(panel, scope.refs.Stroke, STROKE_T)
+
+		local bar = create("Frame", {
+			Active = true, BackgroundColor3 = scope.refs.Header, BorderSizePixel = 0,
+			BackgroundTransparency = 0.35, Size = UDim2.new(1, 0, 0, 38), Parent = panel,
+		})
+		local tabBar = create("Frame", {
+			BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(1, -72, 1, 0), Parent = bar,
+		}, {
+			create("UIListLayout", {
+				FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8),
+				HorizontalAlignment = Enum.HorizontalAlignment.Center,
+				VerticalAlignment = Enum.VerticalAlignment.Center,
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			}),
+		})
+		local close = create("TextButton", {
+			Text = "", AutoButtonColor = false, BackgroundColor3 = scope.refs.Element,
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0),
+			Size = UDim2.fromOffset(26, 26), Parent = bar,
+		})
+		corner(close, 6)
+		local x = icon("x", 14, false, scope.refs.SubText)
+		x.AnchorPoint = Vector2.new(0.5, 0.5)
+		x.Position = UDim2.fromScale(0.5, 0.5)
+		x.Parent = close
+		close.Activated:Connect(function() setPanel(false) end)
+
+		local holder = create("Frame", {
+			BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 38),
+			Size = UDim2.new(1, 0, 1, -38), Parent = panel,
+		})
+
+		Window._panel = panel
+		table.insert(Window._cleanups, makeDraggable(panel, bar))
+		table.insert(Window._cleanups, function() panel:Destroy() end)
+		return holder, tabBar
+	end
+
+	-- One header button per settings page. Change the icon names here.
+	local function buildPages()
+		local holder, tabBar = buildPanel()
+		local pages, current = {}, nil
+		for i, iconName in { "palette", "image", "save", "settings" } do
+			local page = Window:CreateTab({ Name = iconName, Parent = holder })
+			local button = create("TextButton", {
+				Text = "", AutoButtonColor = false, BackgroundColor3 = scope.refs.Element,
+				BackgroundTransparency = 1, Size = UDim2.fromOffset(40, 28),
+				LayoutOrder = i, Parent = tabBar,
+			})
+			corner(button, 6)
+			local glyph = icon(iconName, 18, false, scope.refs.SubText)
+			glyph.AnchorPoint = Vector2.new(0.5, 0.5)
+			glyph.Position = UDim2.fromScale(0.5, 0.5)
+			glyph.Parent = button
+			scope:Bind(glyph, "TextColor3", function(c) return current == i and c.Accent or c.SubText end)
+			pages[i] = { tab = page, button = button, glyph = glyph }
+		end
+		local function show(index)
+			current = index
+			for i, entry in pages do
+				entry.tab._wrap.Visible = i == index
+				entry.button.BackgroundTransparency = i == index and 0.3 or 1
+				scope:Update(entry.glyph, "TextColor3", TI)
+			end
+		end
+		for i, entry in pages do
+			entry.button.Activated:Connect(function() show(i) end)
+		end
+		show(1)
+		return pages[1].tab, pages[2].tab, pages[3].tab, pages[4].tab
+	end
 
 	local function buildSettings()
-		settings = Window:CreateTab({ Name = "Settings", Icon = "gear", Hidden = true })
+		local looks, backdropPage, configPage, generalPage = buildPages()
+		settings = looks
+		local left, right = looks:CreateColumns()
 
-		local themes = settings:CreateSection({ Name = "Theme" })
+		local themes = left:CreateSection({ Name = "Theme" })
 		themes:CreateThemeGrid({ Callback = function()
 			themeChosen = true
 			queueSave()
@@ -2689,7 +3262,38 @@ end
 			if accent:Get() ~= colors.Accent then accent:Set(colors.Accent, true) end
 		end))
 
-		local share = settings:CreateSection({ Name = "Share theme", Open = false })
+		local background = backdropPage:CreateSection({ Name = "Background", Open = false })
+		background:CreateLabel("Put pictures in the Mizzlib folder, then type the file name (or an asset ID).")
+		imageBox = background:CreateTextbox({ Name = "Image", Default = Window._bgImage or "",
+			Placeholder = "picture.png", MaxWidth = 130, Callback = function(text)
+				if text == (Window._bgImage or "") then return end
+				if Window:SetBackground(text, Window._bgTransparency) then
+					backgroundChosen = true
+					queueSave()
+				else
+					Window:Notify({ Type = "Error", Content = "Image not found" })
+				end
+			end })
+		fadeSlider = background:CreateSlider({ Name = "Image transparency", Min = 0, Max = 1,
+			Increment = 0.05, Default = Window._bgTransparency or 0.6, Callback = function(value)
+				Window:SetBackground(Window._bgImage, value)
+				backgroundChosen = true
+				queueSave()
+			end })
+		background:CreateSlider({ Name = "Header and sidebar transparency", Min = 0, Max = 1,
+			Increment = 0.05, Default = scope.colors.SidebarTransparency, Callback = function(value)
+				Window:SetTheme({ HeaderTransparency = value, SidebarTransparency = value }, false)
+				themeChosen = true
+				queueSave()
+			end })
+		background:CreateButton({ Name = "Remove picture", Callback = function()
+			Window:SetBackground(nil)
+			imageBox:Set("")
+			backgroundChosen = true
+			queueSave()
+		end })
+
+		local share = right:CreateSection({ Name = "Share theme", Open = false })
 		share:CreateButton({ Name = "Copy theme code", Callback = function()
 			local code = HttpService:JSONEncode(encodeTheme(scope.colors))
 			if setClipboard then
@@ -2701,7 +3305,7 @@ end
 			end
 		end })
 		local box
-		box = share:CreateTextbox({ Name = "Import code", Placeholder = "Paste here", MaxWidth = 200, Callback = function(text)
+		box = share:CreateTextbox({ Name = "Import code", Placeholder = "Paste here", MaxWidth = 130, Callback = function(text)
 			if text == "" then return end
 			local ok, data = pcall(HttpService.JSONDecode, HttpService, text)
 			local patch = ok and decodeTheme(data)
@@ -2716,7 +3320,7 @@ end
 			end
 		end })
 
-		local general = settings:CreateSection({ Name = "General" })
+		local general = generalPage:CreateSection({ Name = "General" })
 		local keyButton
 		local function keyText() return "Toggle key: " .. currentToggleKey.Name end
 		keyButton = general:CreateButton({ Name = keyText(), Callback = function()
@@ -2748,20 +3352,65 @@ end
 			themeChosen, keyChosen, savePending = false, false, false
 			Window.NotificationPosition, positionChosen = cfg.NotificationPosition, false
 			positionPicker:Set(cfg.NotificationPosition or Library.NotificationPosition)
-			if canSave then pcall(writefile, configFile, "{}") end
+			WIN_W, WIN_H, Window._sizeChosen = winSize.X, winSize.Y, false
+			BG.Size = UDim2.fromOffset(WIN_W, WIN_H)
+			Window:SetBackground(cfg.Background, cfg.BackgroundImageTransparency)
+			imageBox:Set(Window._bgImage)
+			fadeSlider:Set(Window._bgTransparency)
+			backgroundChosen = false
+			save() -- keeps the saved element values
 			Window:Notify({ Type = "Success", Content = "Settings reset" })
+		end })
+
+		local configs = configPage:CreateSection({ Name = "Script configs" })
+		if not canConfig then
+			configs:CreateLabel("Your executor is missing the file functions configs need.")
+			return
+		end
+		local nameBox = configs:CreateTextbox({ Name = "Name", Placeholder = "New config", MaxWidth = 130 })
+		local saved = configs:CreateDropdown({ Name = "Saved", Options = Window:ListConfigs() })
+
+		local function report(ok, done)
+			Window:Notify({ Type = ok and "Success" or "Error",
+				Content = ok and done or "Type a name or pick a saved config" })
+		end
+		configs:CreateButton({ Name = "Save", Callback = function()
+			-- an empty name box overwrites the selected config
+			local typed = nameBox:Get()
+			local _, name = configPath(typed ~= "" and typed or saved:Get())
+			local ok = name ~= nil and Window:SaveConfig(name)
+			if ok then
+				saved:Refresh(Window:ListConfigs())
+				saved:Set(name)
+				nameBox:Set("")
+			end
+			report(ok, "Config saved")
+		end })
+		configs:CreateButton({ Name = "Load", Callback = function()
+			report(saved:Get() ~= nil and Window:LoadConfig(saved:Get()), "Config loaded")
+		end })
+		configs:CreateButton({ Name = "Delete", Callback = function()
+			local ok = saved:Get() ~= nil and Window:DeleteConfig(saved:Get())
+			if ok then saved:Refresh(Window:ListConfigs()) end
+			report(ok, "Config deleted")
+		end })
+		configs:CreateButton({ Name = "Refresh list", Callback = function()
+			saved:Refresh(Window:ListConfigs())
 		end })
 	end
 
 	settingsBtn.Activated:Connect(function()
-		if minimized then setMinimized(false) end
-		if settings and Window._current == settings then
-			if previousTab then previousTab._select() end
-			return
+		if not settings then
+			buildSettings()
+			-- let the panel show through rows and sections too
+			for _, obj in panel:GetDescendants() do
+				if (obj:IsA("Frame") or obj:IsA("TextButton")) and obj.Size.X.Scale == 1
+					and obj:FindFirstChildOfClass("UIStroke") then
+					obj.BackgroundTransparency = 0.35
+				end
+			end
 		end
-		previousTab = Window._current
-		if not settings then buildSettings() end
-		settings._select()
+		setPanel(not Window._panelOpen)
 	end)
 
 	table.insert(Library._windows, Window)
