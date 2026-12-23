@@ -506,17 +506,20 @@ end
 -- Returns a cleanup function that releases the global input connections.
 -- Drag end is tracked on UserInputService so releasing outside the region
 -- no longer leaves the drag stuck.
-local function bindDrag(region, onUpdate)
+local function bindDrag(region, onUpdate, measure, onState)
+	measure = measure or region
 	local dragging = false
 	local function upd(inp)
-		local ap, sz = region.AbsolutePosition, region.AbsoluteSize
+		local ap, sz = measure.AbsolutePosition, measure.AbsoluteSize
 		local ax = math.clamp((inp.Position.X - ap.X) / sz.X, 0, 1)
 		local ay = math.clamp((inp.Position.Y - ap.Y) / sz.Y, 0, 1)
 		onUpdate(ax, ay)
 	end
 	region.InputBegan:Connect(function(inp)
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-			dragging = true; upd(inp)
+			dragging = true
+			if onState then onState(true) end
+			upd(inp)
 		end
 	end)
 	local changed = UserInputService.InputChanged:Connect(function(inp)
@@ -526,6 +529,7 @@ local function bindDrag(region, onUpdate)
 	end)
 	local ended = UserInputService.InputEnded:Connect(function(inp)
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			if dragging and onState then onState(false) end
 			dragging = false
 		end
 	end)
@@ -1568,7 +1572,7 @@ function Library:CreateWindow(cfg)
 
 		function Tab:CreateButton(bcfg)
 			bcfg = bcfg or {}
-			local el = newElement({ Kind = "Button", Class = "TextButton", Height = 36, Callback = bcfg.Callback })
+			local el = newElement({ Kind = "Button", Class = "TextButton", Height = 30, Callback = bcfg.Callback })
 			local btnEl = el.Instance
 
 			el:_addLabel({
@@ -1594,7 +1598,7 @@ function Tab:CreateStatList(scfg)
 
 	local TWEEN = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
-	local HEADER_H = 36
+	local HEADER_H = 30
 	local OUTER = 8       -- gap between paper and element edges
 	local PAD_Y = 6       -- paper top/bottom padding
 	local ROW_H = 20
@@ -2084,7 +2088,7 @@ end
 				return list
 			end
 
-			local el = newElement({ Kind = "Stat", Height = 34 })
+			local el = newElement({ Kind = "Stat", Height = 30 })
 			el:_addLabel({
 				Text = scfg.Name or "Stat", TextColor3 = Theme.SubText,
 				Size = UDim2.new(0.5, -10, 1, 0),
@@ -2106,12 +2110,12 @@ end
 			local min, max = slcfg.Min or 0, slcfg.Max or 100
 			local inc = slcfg.Increment or 1
 			local value = math.clamp(slcfg.Default or min, min, max)
-			local el = newElement({ Kind = "Slider", Height = 50, Callback = slcfg.Callback })
+			local el = newElement({ Kind = "Slider", Height = 42, Callback = slcfg.Callback })
 			local row = el.Instance
 
 			el:_addLabel({
 				Text = slcfg.Name or "Slider",
-				AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(0, 10, 0, 6),
+				AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(0, 10, 0, 4),
 				Size = UDim2.new(1, -70, 0, 16),
 			})
 
@@ -2126,16 +2130,16 @@ end
 
 			local valBox = create("TextBox", {
 				BackgroundColor3 = Theme.Secondary, BorderSizePixel = 0, Text = format(value),
-				FontFace = FONT_TITLE, TextColor3 = Theme.Accent, TextSize = 14,
+				FontFace = FONT_TITLE, TextColor3 = Theme.Accent, TextSize = 12,
 				ClearTextOnFocus = false, AnchorPoint = Vector2.new(1, 0),
-				Position = UDim2.new(1, -10, 0, 4), Size = UDim2.fromOffset(56, 20), Parent = row,
+				Position = UDim2.new(1, -10, 0, 3), Size = UDim2.fromOffset(52, 18), Parent = row,
 			})
 			corner(valBox, 4)
 			local boxStroke = stroke(valBox, Theme.Stroke, STROKE_T)
 
 			local track = create("Frame", {
 				BackgroundColor3 = Theme.Off, AnchorPoint = Vector2.new(0, 0.5),
-				Position = UDim2.new(0, 10, 1, -14), Size = UDim2.new(1, -20, 0, 6),
+				Position = UDim2.new(0, 10, 1, -11), Size = UDim2.new(1, -20, 0, 6),
 				BorderSizePixel = 0, Parent = row,
 			})
 			corner(track, 3)
@@ -2168,7 +2172,17 @@ end
 				valBox.Text = format(value)
 				if fire then el:_fire(value) end
 			end
-			el:_own(bindDrag(track, function(ax) apply(ax, true, true) end))
+			-- much larger click area than the thin bar, a little wider than it too
+			local hit = create("TextButton", {
+				Name = "SliderHit", Text = "", AutoButtonColor = false, BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 2, 1, -11),
+				Size = UDim2.new(1, -4, 0, 20), ZIndex = 3, Parent = row,
+			})
+			local function grab(active)
+				page.ScrollingEnabled = not active -- stops the page scrolling under your finger
+				tween(knob, TI, { Size = UDim2.fromOffset(active and 16 or 14, active and 16 or 14) })
+			end
+			el:_own(bindDrag(hit, function(ax) apply(ax, true, true) end, track, grab))
 
 			valBox.Focused:Connect(function()
 				boxStroke.Transparency = 0.1
@@ -2197,14 +2211,14 @@ end
 
 		function Tab:CreateTextbox(txcfg)
 			txcfg = txcfg or {}
-			local el = newElement({ Kind = "Textbox", Height = 36, Callback = txcfg.Callback })
+			local el = newElement({ Kind = "Textbox", Height = 30, Callback = txcfg.Callback })
 			local row = el.Instance
 
 			el:_addLabel({ Text = txcfg.Name or "Textbox", Size = UDim2.new(0.4, -10, 1, 0) })
 
 			local boxWrap = create("Frame", {
 				BackgroundColor3 = Theme.Secondary, AnchorPoint = Vector2.new(1, 0.5),
-				Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.new(0, 0, 0, 24),
+				Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.new(0, 0, 0, 22),
 				AutomaticSize = Enum.AutomaticSize.X, ClipsDescendants = true,
 				BorderSizePixel = 0, Parent = row,
 			}, {
@@ -2248,11 +2262,11 @@ end
 			local color = ccfg.Default or Color3.fromRGB(255, 0, 0)
 			local h, s, v = color:ToHSV()
 
-			local el = newElement({ Kind = "ColorPicker", Height = 36, Callback = ccfg.Callback })
+			local el = newElement({ Kind = "ColorPicker", Height = 30, Callback = ccfg.Callback })
 			local row = el.Instance
 			row.ClipsDescendants = true
 
-			local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 36), Parent = row })
+			local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), Parent = row })
 			el:_addLabel({ Text = ccfg.Name or "Color", Size = UDim2.new(1, -60, 1, 0), Parent = header })
 			local swatch = create("Frame", {
 				BackgroundColor3 = color, AnchorPoint = Vector2.new(1, 0.5),
@@ -2262,7 +2276,7 @@ end
 			corner(swatch, 4); stroke(swatch, Theme.Stroke, 0.4)
 
 			local body = create("Frame", {
-				BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 36),
+				BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 30),
 				Size = UDim2.new(1, 0, 0, 130), Visible = false, Parent = row,
 			})
 			create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), Parent = body })
@@ -2327,7 +2341,7 @@ end
 			local function setOpen(state)
 				open = state
 				if open then body.Visible = true end
-				tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and 172 or 36) })
+				tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and 166 or 30) })
 				if not open then task.delay(0.12, function() if not open then body.Visible = false end end) end
 			end
 			header.Activated:Connect(function() setOpen(not open) end)
@@ -2349,11 +2363,11 @@ end
 				else selected[dcfg.Default] = true end
 			end
 
-			local el = newElement({ Kind = "Dropdown", Height = 36, Callback = dcfg.Callback })
+			local el = newElement({ Kind = "Dropdown", Height = 30, Callback = dcfg.Callback })
 			local row = el.Instance
 			row.ClipsDescendants = true
 
-			local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 36), Parent = row })
+			local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), Parent = row })
 			el:_addLabel({
 				Text = dcfg.Name or "Dropdown",
 				TextTruncate = Enum.TextTruncate.AtEnd,
@@ -2375,7 +2389,7 @@ end
 			local MAX_VISIBLE = dcfg.MaxVisible or 6
 			local list = create("ScrollingFrame", {
 				BackgroundTransparency = 1, BorderSizePixel = 0,
-				Position = UDim2.new(0, 0, 0, 36),
+				Position = UDim2.new(0, 0, 0, 30),
 				Size = UDim2.new(1, 0, 0, 0),
 				CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 				ScrollBarThickness = 2, ScrollBarImageColor3 = Theme.Stroke,
@@ -2449,14 +2463,14 @@ end
 
 			local function openHeight()
 				local n = math.min(#options, MAX_VISIBLE)
-				if n == 0 then return 44 end
-				return 36 + (n * 28) + ((n - 1) * 2) + 8
+				if n == 0 then return 38 end
+				return 30 + (n * 28) + ((n - 1) * 2) + 8
 			end
 
 			function toggle(force)
 				if force ~= nil then open = force else open = not open end
-				if open then list.Visible = true; list.Size = UDim2.new(1, 0, 0, openHeight() - 36) end
-				tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and openHeight() or 36) })
+				if open then list.Visible = true; list.Size = UDim2.new(1, 0, 0, openHeight() - 30) end
+				tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and openHeight() or 30) })
 				tween(chev, TI, { Rotation = open and 180 or 0 })
 				if not open then task.delay(0.12, function() if not open then list.Visible = false end end) end
 			end
@@ -2487,15 +2501,15 @@ end
 			kcfg = kcfg or {}
 			local key = kcfg.Default or Enum.KeyCode.Unknown
 			local capturing = false
-			local el = newElement({ Kind = "Keybind", Class = "TextButton", Height = 36, Callback = kcfg.Callback })
+			local el = newElement({ Kind = "Keybind", Class = "TextButton", Height = 30, Callback = kcfg.Callback })
 			local row = el.Instance
 
 			el:_addLabel({ Text = kcfg.Name or "Keybind", Size = UDim2.new(1, -120, 1, 0) })
 			local keyLbl = create("TextLabel", {
 				BackgroundColor3 = Theme.Secondary, BorderSizePixel = 0,
-				FontFace = FONT_TITLE, TextColor3 = Theme.Accent, TextSize = 13,
+				FontFace = FONT_TITLE, TextColor3 = Theme.Accent, TextSize = 12,
 				AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
-				Size = UDim2.fromOffset(96, 24), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row,
+				Size = UDim2.fromOffset(80, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row,
 			})
 			corner(keyLbl, 5)
 
@@ -2678,7 +2692,7 @@ end
 			if type(scfg) == "string" then scfg = { Name = scfg } end
 			scfg = scfg or {}
 		
-			local HEADER_H, PAD = 36, 8
+			local HEADER_H, PAD = 30, 8
 			local open = scfg.Open ~= false
 		
 			Tab._orders[parent] = (Tab._orders[parent] or 0) + 1
