@@ -1091,6 +1091,7 @@ function Library:CreateWindow(cfg)
 		elseif not gp and not Window._capturing and inp.KeyCode == currentToggleKey then
 			hidden = not hidden
 			Window.Instance.Visible = not hidden
+			if Window._panel then Window._panel.Visible = not hidden and Window._panelOpen end
 		end
 	end)
 
@@ -1305,8 +1306,8 @@ function Library:CreateWindow(cfg)
 
 		local pageWrap = create("CanvasGroup", {
 			Name = "Page", BackgroundTransparency = 1, BorderSizePixel = 0,
-			Size = UDim2.new(1, 0, 1, 0), Visible = false, GroupTransparency = 0,
-			Parent = Content,
+			Size = UDim2.new(1, 0, 1, 0), Visible = tcfg.Parent ~= nil, GroupTransparency = 0,
+			Parent = tcfg.Parent or Content,
 		})
 		local page = create("ScrollingFrame", {
 			BackgroundTransparency = 1, BorderSizePixel = 0,
@@ -1325,7 +1326,7 @@ function Library:CreateWindow(cfg)
 		local function select()
 			if Window._current == Tab then return end
 			for _, t in Window.Tabs do
-				if t ~= Tab then t._wrap.Visible = false end
+				if t ~= Tab and not t._popup then t._wrap.Visible = false end
 				tween(t._btn, TI, { BackgroundTransparency = 1 })
 				tween(t._icon, TI, { TextColor3 = Theme.SubText })
 				tween(t._name, TI, { TextColor3 = Theme.SubText })
@@ -1353,7 +1354,8 @@ function Library:CreateWindow(cfg)
 
 		Tab._btn, Tab._icon, Tab._name, Tab._page, Tab._wrap, Tab._select = btn, ic, nameLbl, page, pageWrap, select
 		table.insert(Window.Tabs, Tab)
-		if tcfg.Hidden then
+		Tab._popup = tcfg.Parent ~= nil
+		if tcfg.Hidden or Tab._popup then
 			btn.Visible = false
 		elseif not Window._current then
 			select()
@@ -2731,6 +2733,9 @@ end
 				if flag then
 					if Window.Flags[flag] then warn("[VaehzUI] Duplicate Flag: " .. tostring(flag)) end
 					Window.Flags[flag] = el
+					el._decode = function(value) return decodeFlag(name, value) end
+					el._isToggle = name == "CreateToggle"
+					el._fireOnLoad = name == "CreateTextbox" or name == "CreateDropdown"
 					local fire, set = el._fire, el.Set
 					local function changed()
 						if Window._queueSave then Window._queueSave() end
@@ -3037,13 +3042,134 @@ end
 		if onKeyBound then onKeyBound() end
 	end
 
-	local settings, previousTab
+	----------------------------------------------------------------
+	-- Script configs: named snapshots of every element with a Flag
+	-- Saved in Mizzlib/configs/<window config name>/<name>.json
+	----------------------------------------------------------------
+	local configDir = FOLDER .. "/configs/" .. configName
+	local canConfig = hasFolder and writefile and readfile and isfile and listfiles and delfile
+
+	local function configPath(name)
+		name = tostring(name or ""):gsub("[^%w_%- ]", "_"):match("^%s*(.-)%s*$")
+		if name == "" or not canConfig then return nil end
+		return configDir .. "/" .. name .. ".json", name
+	end
+
+	function Window:ListConfigs()
+		local names = {}
+		pcall(function()
+			for _, path in listfiles(configDir) do
+				local name = path:match("([^/\\]+)%.json$")
+				if name then table.insert(names, name) end
+			end
+		end)
+		table.sort(names)
+		return names
+	end
+
+	function Window:SaveConfig(name)
+		local path = configPath(name)
+		if not path then return false end
+		return (pcall(function()
+			for _, dir in { FOLDER .. "/configs", configDir } do
+				if not isfolder(dir) then makefolder(dir) end
+			end
+			local values = {}
+			for flag, el in Window.Flags do
+				local v = el:Get()
+				if typeof(v) == "Color3" then
+					v = { color = v:ToHex() }
+				elseif typeof(v) == "EnumItem" then
+					v = v.Name
+				end
+				values[flag] = v
+			end
+			writefile(path, HttpService:JSONEncode(values))
+		end))
+	end
+
+	function Window:LoadConfig(name)
+		local path = configPath(name)
+		if not path then return false end
+		local ok, values = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
+		if not ok or type(values) ~= "table" then return false end
+		for flag, el in Window.Flags do
+			local value
+			if values[flag] ~= nil then value = el._decode(values[flag]) end
+			-- leave toggles alone if they already match, so nothing runs twice
+			if value ~= nil and not (el._isToggle and el:Get() == value) then
+				task.spawn(function()
+					el:Set(value)
+					if el._fireOnLoad then el:_fire(el:Get()) end
+				end)
+			end
+		end
+		return true
+	end
+
+	function Window:DeleteConfig(name)
+		local path = configPath(name)
+		if not path or not isfile(path) then return false end
+		return (pcall(delfile, path))
+	end
+
+	local settings, panel
 	local imageBox, fadeSlider
 
-	local function buildSettings()
-		settings = Window:CreateTab({ Name = "Settings", Icon = "gear", Hidden = true })
+	-- Floating settings window with its own title bar and close button
+	local function setPanel(open)
+		Window._panelOpen = open
+		panel.Visible = open and not hidden
+	end
 
-		local themes = settings:CreateSection({ Name = "Theme" })
+	local function buildPanel()
+		local screen = ScreenGui.AbsoluteSize
+		panel = create("CanvasGroup", {
+			Name = "SettingsWindow", Active = true, Visible = false,
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 40, 0.5, 20),
+			Size = UDim2.fromOffset(math.min(620, screen.X - 20), math.min(420, screen.Y - 80)),
+			BackgroundColor3 = scope.refs.Background, BorderSizePixel = 0, Parent = ScreenGui,
+		})
+		corner(panel, 8)
+		stroke(panel, scope.refs.Stroke, STROKE_T)
+
+		local bar = create("Frame", {
+			Active = true, BackgroundColor3 = scope.refs.Header, BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 0, 36), Parent = panel,
+		})
+		create("TextLabel", {
+			BackgroundTransparency = 1, Text = "Settings", FontFace = FONT_TITLE,
+			TextColor3 = scope.refs.Text, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
+			Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -52, 1, 0), Parent = bar,
+		})
+		local close = create("TextButton", {
+			Text = "", AutoButtonColor = false, BackgroundColor3 = scope.refs.Element,
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0),
+			Size = UDim2.fromOffset(26, 26), Parent = bar,
+		})
+		corner(close, 6)
+		local x = icon("x", 14, false, scope.refs.SubText)
+		x.AnchorPoint = Vector2.new(0.5, 0.5)
+		x.Position = UDim2.fromScale(0.5, 0.5)
+		x.Parent = close
+		close.Activated:Connect(function() setPanel(false) end)
+
+		local holder = create("Frame", {
+			BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 36),
+			Size = UDim2.new(1, 0, 1, -36), Parent = panel,
+		})
+
+		Window._panel = panel
+		table.insert(Window._cleanups, makeDraggable(panel, bar))
+		table.insert(Window._cleanups, function() panel:Destroy() end)
+		return holder
+	end
+
+	local function buildSettings()
+		settings = Window:CreateTab({ Name = "Settings", Icon = "gear", Parent = buildPanel() })
+		local left, right = settings:CreateColumns()
+
+		local themes = left:CreateSection({ Name = "Theme" })
 		themes:CreateThemeGrid({ Callback = function()
 			themeChosen = true
 			queueSave()
@@ -3060,10 +3186,10 @@ end
 			if accent:Get() ~= colors.Accent then accent:Set(colors.Accent, true) end
 		end))
 
-		local background = settings:CreateSection({ Name = "Background", Open = false })
+		local background = left:CreateSection({ Name = "Background", Open = false })
 		background:CreateLabel("Put pictures in the Mizzlib folder, then type the file name (or an asset ID).")
 		imageBox = background:CreateTextbox({ Name = "Image", Default = Window._bgImage or "",
-			Placeholder = "picture.png", MaxWidth = 200, Callback = function(text)
+			Placeholder = "picture.png", MaxWidth = 130, Callback = function(text)
 				if text == (Window._bgImage or "") then return end
 				if Window:SetBackground(text, Window._bgTransparency) then
 					backgroundChosen = true
@@ -3091,7 +3217,7 @@ end
 			queueSave()
 		end })
 
-		local share = settings:CreateSection({ Name = "Share theme", Open = false })
+		local share = left:CreateSection({ Name = "Share theme", Open = false })
 		share:CreateButton({ Name = "Copy theme code", Callback = function()
 			local code = HttpService:JSONEncode(encodeTheme(scope.colors))
 			if setClipboard then
@@ -3103,7 +3229,7 @@ end
 			end
 		end })
 		local box
-		box = share:CreateTextbox({ Name = "Import code", Placeholder = "Paste here", MaxWidth = 200, Callback = function(text)
+		box = share:CreateTextbox({ Name = "Import code", Placeholder = "Paste here", MaxWidth = 130, Callback = function(text)
 			if text == "" then return end
 			local ok, data = pcall(HttpService.JSONDecode, HttpService, text)
 			local patch = ok and decodeTheme(data)
@@ -3118,7 +3244,7 @@ end
 			end
 		end })
 
-		local general = settings:CreateSection({ Name = "General" })
+		local general = right:CreateSection({ Name = "General" })
 		local keyButton
 		local function keyText() return "Toggle key: " .. currentToggleKey.Name end
 		keyButton = general:CreateButton({ Name = keyText(), Callback = function()
@@ -3159,17 +3285,47 @@ end
 			save() -- keeps the saved element values
 			Window:Notify({ Type = "Success", Content = "Settings reset" })
 		end })
+
+		local configs = right:CreateSection({ Name = "Script configs" })
+		if not canConfig then
+			configs:CreateLabel("Your executor is missing the file functions configs need.")
+			return
+		end
+		local nameBox = configs:CreateTextbox({ Name = "Name", Placeholder = "New config", MaxWidth = 130 })
+		local saved = configs:CreateDropdown({ Name = "Saved", Options = Window:ListConfigs() })
+
+		local function report(ok, done)
+			Window:Notify({ Type = ok and "Success" or "Error",
+				Content = ok and done or "Type a name or pick a saved config" })
+		end
+		configs:CreateButton({ Name = "Save", Callback = function()
+			-- an empty name box overwrites the selected config
+			local typed = nameBox:Get()
+			local _, name = configPath(typed ~= "" and typed or saved:Get())
+			local ok = name ~= nil and Window:SaveConfig(name)
+			if ok then
+				saved:Refresh(Window:ListConfigs())
+				saved:Set(name)
+				nameBox:Set("")
+			end
+			report(ok, "Config saved")
+		end })
+		configs:CreateButton({ Name = "Load", Callback = function()
+			report(saved:Get() ~= nil and Window:LoadConfig(saved:Get()), "Config loaded")
+		end })
+		configs:CreateButton({ Name = "Delete", Callback = function()
+			local ok = saved:Get() ~= nil and Window:DeleteConfig(saved:Get())
+			if ok then saved:Refresh(Window:ListConfigs()) end
+			report(ok, "Config deleted")
+		end })
+		configs:CreateButton({ Name = "Refresh list", Callback = function()
+			saved:Refresh(Window:ListConfigs())
+		end })
 	end
 
 	settingsBtn.Activated:Connect(function()
-		if minimized then setMinimized(false) end
-		if settings and Window._current == settings then
-			if previousTab then previousTab._select() end
-			return
-		end
-		previousTab = Window._current
 		if not settings then buildSettings() end
-		settings._select()
+		setPanel(not Window._panelOpen)
 	end)
 
 	table.insert(Library._windows, Window)
