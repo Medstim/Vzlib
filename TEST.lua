@@ -1813,7 +1813,7 @@ function Tab:CreateToggle(tocfg)
 	local el = newElement({ 
 		Kind = "Toggle", 
 		Class = "TextButton", 
-		Height = hasDesc and 0 or 36, 
+		Height = hasDesc and 0 or 30, 
 		AutoY = hasDesc,
 		Callback = tocfg.Callback 
 	})
@@ -1821,8 +1821,8 @@ function Tab:CreateToggle(tocfg)
 
 	if hasDesc then
 		create("UIPadding", {
-			PaddingTop = UDim.new(0, 8),
-			PaddingBottom = UDim.new(0, 8),
+			PaddingTop = UDim.new(0, 5),
+			PaddingBottom = UDim.new(0, 5),
 			PaddingLeft = UDim.new(0, 10),
 			PaddingRight = UDim.new(0, 10),
 			Parent = row,
@@ -1880,22 +1880,22 @@ function Tab:CreateToggle(tocfg)
 		BackgroundColor3 = state and Theme.Accent or Theme.Off,
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, hasDesc and 0 or -10, 0.5, 0),
-		Size = UDim2.fromOffset(40, 20),
+		Size = UDim2.fromOffset(36, 18),
 		BorderSizePixel = 0,
 		Parent = row,
 	})
-	corner(track, 10)
+	corner(track, 9)
 	scope:Bind(track, "BackgroundColor3", function(c) return state and c.Accent or c.Off end)
 
 	local knob = create("Frame", {
 		BackgroundColor3 = Theme.Knob,
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = state and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0),
-		Size = UDim2.fromOffset(16, 16),
+		Position = state and UDim2.new(1, -16, 0.5, 0) or UDim2.new(0, 2, 0.5, 0),
+		Size = UDim2.fromOffset(14, 14),
 		BorderSizePixel = 0,
 		Parent = track,
 	})
-	corner(knob, 8)
+	corner(knob, 7)
 
 	-- Loop option: runs every Interval seconds while the toggle is on.
 	-- One thread per toggle, so flipping it quickly can never stack loops.
@@ -1925,7 +1925,7 @@ function Tab:CreateToggle(tocfg)
 	function el:Set(v)
 		state = v
 		tween(track, TI, { BackgroundColor3 = state and Theme.Accent or Theme.Off })
-		tween(knob, TI, { Position = state and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0) })
+		tween(knob, TI, { Position = state and UDim2.new(1, -16, 0.5, 0) or UDim2.new(0, 2, 0.5, 0) })
 		self:_fire(state)
 		startLoop()
 	end
@@ -1953,13 +1953,13 @@ function Tab:CreateToggle(tocfg)
 		end
 
 		local capturing = false
-		textContainer.Size = UDim2.new(1, -150, 1, 0)
+		textContainer.Size = UDim2.new(1, -132, 1, 0)
 		local badge = create("TextButton", {
 			BackgroundColor3 = Theme.Secondary, BorderSizePixel = 0, AutoButtonColor = false,
-			FontFace = FONT_TITLE, TextColor3 = Theme.SubText, TextSize = 12,
+			FontFace = FONT_TITLE, TextColor3 = Theme.SubText, TextSize = 11,
 			TextTruncate = Enum.TextTruncate.AtEnd,
-			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, hasDesc and -48 or -58, 0.5, 0),
-			Size = UDim2.fromOffset(80, 20), Parent = row,
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, hasDesc and -44 or -54, 0.5, 0),
+			Size = UDim2.fromOffset(66, 16), Parent = row,
 		})
 		corner(badge, 4)
 		stroke(badge, Theme.Stroke, STROKE_T)
