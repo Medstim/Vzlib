@@ -451,8 +451,23 @@ local function hoverable(scope, trigger, inst, prop, normal, hover)
 	trigger.MouseLeave:Connect(function() hovered = false; scope:Update(inst, prop, TI) end)
 end
 
+-- Lucide icons (https://lucide.dev/icons), from notpoiu/lucide-roblox-direct.
+-- Needs getcustomasset; Roblox's built-in icons are used if it can't load.
+local Lucide
+pcall(function()
+	Lucide = loadstring(game:HttpGet("https://raw.githubusercontent.com/notpoiu/lucide-roblox-direct/refs/heads/main/source.lua"))()
+end)
+
+-- Roblox icon names that are called something else in Lucide
+local LUCIDE_NAMES = {
+	["gear"] = "settings",
+	["triangle-exclamation"] = "triangle-alert",
+	["chevron-small-down"] = "chevron-down",
+	["floppy-disk"] = "save",
+}
+
 local function icon(name, size, filled, color)
-	return create("TextLabel", {
+	local label = create("TextLabel", {
 		BackgroundTransparency = 1,
 		Text = name or "",
 		FontFace = Font.new(BUILDER_ICONS, filled and Enum.FontWeight.Bold or Enum.FontWeight.Regular),
@@ -460,6 +475,16 @@ local function icon(name, size, filled, color)
 		TextScaled = true,
 		Size = UDim2.fromOffset(size or 18, size or 18),
 	})
+	if Lucide and Lucide.GetFontAsset and name then
+		pcall(function()
+			local asset = Lucide.GetFontAsset(LUCIDE_NAMES[name] or name)
+			if asset then
+				label.FontFace = asset.FontFace
+				label.Text = asset.Text
+			end
+		end)
+	end
+	return label
 end
 
 local function runCleanups(list)
@@ -3044,9 +3069,9 @@ end
 
 	----------------------------------------------------------------
 	-- Script configs: named snapshots of every element with a Flag
-	-- Saved in Mizzlib/configs/<window config name>/<name>.json
+	-- Saved in Mizzlib/configs/<game id>/<name>.json
 	----------------------------------------------------------------
-	local configDir = FOLDER .. "/configs/" .. configName
+	local configDir = FOLDER .. "/configs/" .. tostring(game.GameId)
 	local canConfig = hasFolder and writefile and readfile and isfile and listfiles and delfile
 
 	local function configPath(name)
@@ -3054,6 +3079,16 @@ end
 		if name == "" or not canConfig then return nil end
 		return configDir .. "/" .. name .. ".json", name
 	end
+
+	pcall(function() -- copy configs saved under the old window-name folder
+		local oldDir = FOLDER .. "/configs/" .. configName
+		if not canConfig or isfolder(configDir) or not isfolder(oldDir) then return end
+		makefolder(configDir)
+		for _, path in listfiles(oldDir) do
+			local file = path:match("([^/\\]+%.json)$")
+			if file then writefile(configDir .. "/" .. file, readfile(oldDir .. "/" .. file)) end
+		end
+	end)
 
 	function Window:ListConfigs()
 		local names = {}
@@ -3127,20 +3162,26 @@ end
 		panel = create("CanvasGroup", {
 			Name = "SettingsWindow", Active = true, Visible = false,
 			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 40, 0.5, 20),
-			Size = UDim2.fromOffset(math.min(620, screen.X - 20), math.min(420, screen.Y - 80)),
-			BackgroundColor3 = scope.refs.Background, BorderSizePixel = 0, Parent = ScreenGui,
+			Size = UDim2.fromOffset(math.min(520, screen.X - 20), math.min(400, screen.Y - 80)),
+			BackgroundColor3 = scope.refs.Background, BackgroundTransparency = 0.2, BorderSizePixel = 0, Parent = ScreenGui,
 		})
 		corner(panel, 8)
 		stroke(panel, scope.refs.Stroke, STROKE_T)
 
 		local bar = create("Frame", {
 			Active = true, BackgroundColor3 = scope.refs.Header, BorderSizePixel = 0,
-			Size = UDim2.new(1, 0, 0, 36), Parent = panel,
+			BackgroundTransparency = 0.35, Size = UDim2.new(1, 0, 0, 38), Parent = panel,
 		})
-		create("TextLabel", {
-			BackgroundTransparency = 1, Text = "Settings", FontFace = FONT_TITLE,
-			TextColor3 = scope.refs.Text, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
-			Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -52, 1, 0), Parent = bar,
+		local tabBar = create("Frame", {
+			BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(1, -72, 1, 0), Parent = bar,
+		}, {
+			create("UIListLayout", {
+				FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8),
+				HorizontalAlignment = Enum.HorizontalAlignment.Center,
+				VerticalAlignment = Enum.VerticalAlignment.Center,
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			}),
 		})
 		local close = create("TextButton", {
 			Text = "", AutoButtonColor = false, BackgroundColor3 = scope.refs.Element,
@@ -3155,19 +3196,54 @@ end
 		close.Activated:Connect(function() setPanel(false) end)
 
 		local holder = create("Frame", {
-			BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 36),
-			Size = UDim2.new(1, 0, 1, -36), Parent = panel,
+			BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 38),
+			Size = UDim2.new(1, 0, 1, -38), Parent = panel,
 		})
 
 		Window._panel = panel
 		table.insert(Window._cleanups, makeDraggable(panel, bar))
 		table.insert(Window._cleanups, function() panel:Destroy() end)
-		return holder
+		return holder, tabBar
+	end
+
+	-- One header button per settings page. Change the icon names here.
+	local function buildPages()
+		local holder, tabBar = buildPanel()
+		local pages, current = {}, nil
+		for i, iconName in { "palette", "image", "save", "settings" } do
+			local page = Window:CreateTab({ Name = iconName, Parent = holder })
+			local button = create("TextButton", {
+				Text = "", AutoButtonColor = false, BackgroundColor3 = scope.refs.Element,
+				BackgroundTransparency = 1, Size = UDim2.fromOffset(40, 28),
+				LayoutOrder = i, Parent = tabBar,
+			})
+			corner(button, 6)
+			local glyph = icon(iconName, 18, false, scope.refs.SubText)
+			glyph.AnchorPoint = Vector2.new(0.5, 0.5)
+			glyph.Position = UDim2.fromScale(0.5, 0.5)
+			glyph.Parent = button
+			scope:Bind(glyph, "TextColor3", function(c) return current == i and c.Accent or c.SubText end)
+			pages[i] = { tab = page, button = button, glyph = glyph }
+		end
+		local function show(index)
+			current = index
+			for i, entry in pages do
+				entry.tab._wrap.Visible = i == index
+				entry.button.BackgroundTransparency = i == index and 0.3 or 1
+				scope:Update(entry.glyph, "TextColor3", TI)
+			end
+		end
+		for i, entry in pages do
+			entry.button.Activated:Connect(function() show(i) end)
+		end
+		show(1)
+		return pages[1].tab, pages[2].tab, pages[3].tab, pages[4].tab
 	end
 
 	local function buildSettings()
-		settings = Window:CreateTab({ Name = "Settings", Icon = "gear", Parent = buildPanel() })
-		local left, right = settings:CreateColumns()
+		local looks, backdropPage, configPage, generalPage = buildPages()
+		settings = looks
+		local left, right = looks:CreateColumns()
 
 		local themes = left:CreateSection({ Name = "Theme" })
 		themes:CreateThemeGrid({ Callback = function()
@@ -3186,7 +3262,7 @@ end
 			if accent:Get() ~= colors.Accent then accent:Set(colors.Accent, true) end
 		end))
 
-		local background = left:CreateSection({ Name = "Background", Open = false })
+		local background = backdropPage:CreateSection({ Name = "Background", Open = false })
 		background:CreateLabel("Put pictures in the Mizzlib folder, then type the file name (or an asset ID).")
 		imageBox = background:CreateTextbox({ Name = "Image", Default = Window._bgImage or "",
 			Placeholder = "picture.png", MaxWidth = 130, Callback = function(text)
@@ -3217,7 +3293,7 @@ end
 			queueSave()
 		end })
 
-		local share = left:CreateSection({ Name = "Share theme", Open = false })
+		local share = right:CreateSection({ Name = "Share theme", Open = false })
 		share:CreateButton({ Name = "Copy theme code", Callback = function()
 			local code = HttpService:JSONEncode(encodeTheme(scope.colors))
 			if setClipboard then
@@ -3244,7 +3320,7 @@ end
 			end
 		end })
 
-		local general = right:CreateSection({ Name = "General" })
+		local general = generalPage:CreateSection({ Name = "General" })
 		local keyButton
 		local function keyText() return "Toggle key: " .. currentToggleKey.Name end
 		keyButton = general:CreateButton({ Name = keyText(), Callback = function()
@@ -3286,7 +3362,7 @@ end
 			Window:Notify({ Type = "Success", Content = "Settings reset" })
 		end })
 
-		local configs = right:CreateSection({ Name = "Script configs" })
+		local configs = configPage:CreateSection({ Name = "Script configs" })
 		if not canConfig then
 			configs:CreateLabel("Your executor is missing the file functions configs need.")
 			return
@@ -3324,7 +3400,16 @@ end
 	end
 
 	settingsBtn.Activated:Connect(function()
-		if not settings then buildSettings() end
+		if not settings then
+			buildSettings()
+			-- let the panel show through rows and sections too
+			for _, obj in panel:GetDescendants() do
+				if (obj:IsA("Frame") or obj:IsA("TextButton")) and obj.Size.X.Scale == 1
+					and obj:FindFirstChildOfClass("UIStroke") then
+					obj.BackgroundTransparency = 0.35
+				end
+			end
+		end
 		setPanel(not Window._panelOpen)
 	end)
 
