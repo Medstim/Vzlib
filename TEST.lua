@@ -2331,103 +2331,103 @@ end
 		end
 
 		function Tab:CreateColorPicker(ccfg)
-			ccfg = ccfg or {}
-			local color = ccfg.Default or Color3.fromRGB(255, 0, 0)
-			local h, s, v = color:ToHSV()
+	ccfg = ccfg or {}
+	local color = ccfg.Default or Color3.fromRGB(255, 0, 0)
+	local h, s, v = color:ToHSV()
 
-			local el = newElement({ Kind = "ColorPicker", Height = 30, Callback = ccfg.Callback })
-			local row = el.Instance
-			row.ClipsDescendants = true
+	local el = newElement({ Kind = "ColorPicker", Height = 30, Callback = ccfg.Callback })
+	local row = el.Instance
+	row.ClipsDescendants = true
 
-			local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), Parent = row })
-			el:_addLabel({ Text = ccfg.Name or "Color", Size = UDim2.new(1, -60, 1, 0), Parent = header })
-			local swatch = create("Frame", {
-				BackgroundColor3 = color, AnchorPoint = Vector2.new(1, 0.5),
-				Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(34, 18),
-				BorderSizePixel = 0, Parent = header,
-			})
-			corner(swatch, 4); stroke(swatch, Theme.Stroke, 0.4)
+	local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), Parent = row })
+	el:_addLabel({ Text = ccfg.Name or "Color", Size = UDim2.new(1, -60, 1, 0), Parent = header })
+	local swatch = create("Frame", {
+		BackgroundColor3 = color, AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(34, 18),
+		BorderSizePixel = 0, Parent = header,
+	})
+	corner(swatch, 4); stroke(swatch, Theme.Stroke, 0.4)
 
-			local body = create("Frame", {
-				BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 30),
-				Size = UDim2.new(1, 0, 0, 130), Visible = false, Parent = row,
-			})
-			create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), Parent = body })
+	local body = create("Frame", {
+		BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 30),
+		Size = UDim2.new(1, 0, 0, 130), Visible = false, Parent = row,
+	})
+	create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), Parent = body })
 
-			local sv = create("Frame", {
-				BackgroundColor3 = Color3.fromHSV(h, 1, 1), Size = UDim2.new(1, -34, 1, 0),
-				BorderSizePixel = 0, Parent = body,
-			})
-			corner(sv, 4)
-			create("Frame", { BackgroundColor3 = Color3.new(1,1,1), Size = UDim2.new(1,0,1,0), BorderSizePixel = 0, Parent = sv }, {
-				create("UIGradient", { Color = ColorSequence.new(Color3.new(1,1,1)), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0,0), NumberSequenceKeypoint.new(1,1) }) }),
-				create("UICorner", { CornerRadius = UDim.new(0,4) }),
-			})
-			create("Frame", { BackgroundColor3 = Color3.new(0,0,0), Size = UDim2.new(1,0,1,0), BorderSizePixel = 0, Parent = sv }, {
-				create("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(0,0,0)), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0,1), NumberSequenceKeypoint.new(1,0) }) }),
-				create("UICorner", { CornerRadius = UDim.new(0,4) }),
-			})
-			local svCursor = create("Frame", {
-				BackgroundColor3 = Color3.new(1,1,1), AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.new(s, 0, 1 - v, 0), Size = UDim2.fromOffset(8, 8),
-				BorderSizePixel = 0, ZIndex = 5, Parent = sv,
-			})
-			corner(svCursor, 4); stroke(svCursor, Color3.new(0,0,0), 0.2)
+	local sv = create("Frame", {
+		BackgroundColor3 = Color3.fromHSV(h, 1, 1), Size = UDim2.new(1, -34, 1, 0),
+		BorderSizePixel = 0, Parent = body,
+	})
+	corner(sv, 4)
+	create("Frame", { BackgroundColor3 = Color3.new(1,1,1), Size = UDim2.new(1,0,1,0), BorderSizePixel = 0, Parent = sv }, {
+		create("UIGradient", { Color = ColorSequence.new(Color3.new(1,1,1)), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0,0), NumberSequenceKeypoint.new(1,1) }) }),
+		create("UICorner", { CornerRadius = UDim.new(0,4) }),
+	})
+	create("Frame", { BackgroundColor3 = Color3.new(0,0,0), Size = UDim2.new(1,0,1,0), BorderSizePixel = 0, Parent = sv }, {
+		create("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(0,0,0)), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0,1), NumberSequenceKeypoint.new(1,0) }) }),
+		create("UICorner", { CornerRadius = UDim.new(0,4) }),
+	})
+	local svCursor = create("Frame", {
+		BackgroundColor3 = Color3.new(1,1,1), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(s, 0, 1 - v, 0), Size = UDim2.fromOffset(8, 8),
+		BorderSizePixel = 0, ZIndex = 5, Parent = sv,
+	})
+	corner(svCursor, 4); stroke(svCursor, Color3.new(0,0,0), 0.2)
 
-			local hue = create("Frame", {
-				AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0),
-				Size = UDim2.new(0, 22, 1, 0), BorderSizePixel = 0, Parent = body,
-			})
-			corner(hue, 4)
-			create("UIGradient", {
-				Rotation = 90,
-				Color = ColorSequence.new({
-					ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255,0,0)),
-					ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255,255,0)),
-					ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0,255,0)),
-					ColorSequenceKeypoint.new(0.50, Color3.fromRGB(0,255,255)),
-					ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0,0,255)),
-					ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255,0,255)),
-					ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255,0,0)),
-				}),
-				Parent = hue,
-			})
-			local hueCursor = create("Frame", {
-				BackgroundColor3 = Color3.new(1,1,1), AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.new(0.5, 0, h, 0), Size = UDim2.new(1, 4, 0, 4),
-				BorderSizePixel = 0, ZIndex = 5, Parent = hue,
-			})
-			corner(hueCursor, 2); stroke(hueCursor, Color3.new(0,0,0), 0.2)
+	local hue = create("Frame", {
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0),
+		Size = UDim2.new(0, 22, 1, 0), BorderSizePixel = 0, Parent = body,
+	})
+	corner(hue, 4)
+	create("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255,0,0)),
+			ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255,255,0)),
+			ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0,255,0)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(0,255,255)),
+			ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0,0,255)),
+			ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255,0,255)),
+			ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255,0,0)),
+		}),
+		Parent = hue,
+	})
+	local hueCursor = create("Frame", {
+		BackgroundColor3 = Color3.new(1,1,1), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, h, 0), Size = UDim2.new(1, 4, 0, 4),
+		BorderSizePixel = 0, ZIndex = 5, Parent = hue,
+	})
+	corner(hueCursor, 2); stroke(hueCursor, Color3.new(0,0,0), 0.2)
 
-			local function refresh(fire)
-				color = Color3.fromHSV(h, s, v)
-				sv.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
-				svCursor.Position = UDim2.new(s, 0, 1 - v, 0)
-				hueCursor.Position = UDim2.new(0.5, 0, h, 0)
-				swatch.BackgroundColor3 = color
-				if fire then el:_fire(color) end
-			end
-			el:_own(bindDrag(sv, function(ax, ay) s = ax; v = 1 - ay; refresh(true) end))
-			el:_own(bindDrag(hue, function(_, ay) h = ay; refresh(true) end))
+	local function refresh(fire)
+		color = Color3.fromHSV(h, s, v)
+		sv.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+		svCursor.Position = UDim2.new(s, 0, 1 - v, 0)
+		hueCursor.Position = UDim2.new(0.5, 0, h, 0)
+		swatch.BackgroundColor3 = color
+		if fire then el:_fire(color) end
+	end
+	el:_own(bindDrag(sv, function(ax, ay) s = ax; v = 1 - ay; refresh(true) end))
+	el:_own(bindDrag(hue, function(_, ay) h = ay; refresh(true) end))
 
-			local open = false
-			local function setOpen(state)
-				open = state
-				if open then body.Visible = true end
-				tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and 166 or 30) })
-				if not open then task.delay(0.12, function() if not open then body.Visible = false end end) end
-			end
-			header.Activated:Connect(function() setOpen(not open) end)
-			el._onLock = function() if open then setOpen(false) end end
+	local open = false
+	local function setOpen(state)
+		open = state
+		if open then body.Visible = true end
+		tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and 166 or 30) })
+		if not open then task.delay(0.12, function() if not open then body.Visible = false end end) end
+	end
+	header.Activated:Connect(function() setOpen(not open) end)
+	el._onLock = function() if open then setOpen(false) end end
 
-			function el:Set(c, silent) h, s, v = c:ToHSV(); refresh(not silent) end
-			function el:Get() return color end
-			return el
-		end
-local options = type(dcfg.Options) == "function" and dcfg.Options() or (dcfg.Options or {})
-local	function Tab:CreateDropdown(dcfg)
+	function el:Set(c, silent) h, s, v = c:ToHSV(); refresh(not silent) end
+	function el:Get() return color end
+	return el
+end
+
+function Tab:CreateDropdown(dcfg)
 	dcfg = dcfg or {}
-	local options = dcfg.Options or {}
+	local options = type(dcfg.Options) == "function" and dcfg.Options() or (dcfg.Options or {})
 	local multi = dcfg.Multi or false
 	local selected = {}
 	if dcfg.Default then
