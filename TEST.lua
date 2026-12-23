@@ -2426,149 +2426,188 @@ end
 		end
 
 		function Tab:CreateDropdown(dcfg)
-			dcfg = dcfg or {}
-			local options = dcfg.Options or {}
-			local multi = dcfg.Multi or false
-			local selected = {}
-			if dcfg.Default then
-				if type(dcfg.Default) == "table" then
-					for _, d in dcfg.Default do selected[d] = true end
-				else selected[dcfg.Default] = true end
-			end
+	dcfg = dcfg or {}
+	local options = dcfg.Options or {}
+	local multi = dcfg.Multi or false
+	local selected = {}
+	if dcfg.Default then
+		if type(dcfg.Default) == "table" then
+			for _, d in dcfg.Default do selected[d] = true end
+		else selected[dcfg.Default] = true end
+	end
 
-			local el = newElement({ Kind = "Dropdown", Height = 30, Callback = dcfg.Callback })
-			local row = el.Instance
-			row.ClipsDescendants = true
+	local el = newElement({ Kind = "Dropdown", Height = 30, Callback = dcfg.Callback })
+	local row = el.Instance
+	row.ClipsDescendants = true
 
-			local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), Parent = row })
-			el:_addLabel({
-				Text = dcfg.Name or "Dropdown",
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Size = UDim2.new(0.5, -10, 1, 0),
-				Parent = header,
+	local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), Parent = row })
+	el:_addLabel({
+		Text = dcfg.Name or "Dropdown",
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Size = UDim2.new(0.5, -10, 1, 0),
+		Parent = header,
+	})
+	local valLbl = create("TextLabel", {
+		BackgroundTransparency = 1, Text = "",
+		FontFace = FONT_MAIN, TextColor3 = Theme.SubText, TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -32, 0.5, 0),
+		Size = UDim2.new(0.5, -42, 1, 0), Parent = header,
+	})
+	local chev = icon("chevron-small-down", 16, false, Theme.SubText)
+	chev.AnchorPoint = Vector2.new(1, 0.5)
+	chev.Position = UDim2.new(1, -10, 0.5, 0)
+	chev.Parent = header
+
+	local MAX_VISIBLE = dcfg.MaxVisible or 6
+	local list = create("ScrollingFrame", {
+		BackgroundTransparency = 1, BorderSizePixel = 0,
+		Position = UDim2.new(0, 0, 0, 30),
+		Size = UDim2.new(1, 0, 0, 0),
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 2, ScrollBarImageColor3 = Theme.Stroke,
+		Visible = false, Parent = row,
+	}, {
+		create("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }),
+		create("UIPadding", { PaddingLeft = UDim.new(0,8), PaddingRight = UDim.new(0,8), PaddingBottom = UDim.new(0,8) }),
+	})
+
+	local function updateValLabel()
+		local picked = {}
+		for _, o in options do if selected[o] then table.insert(picked, o) end end
+		valLbl.Text = #picked == 0 and "None" or table.concat(picked, ", ")
+	end
+
+	local optionBtns = {}
+	local open = false
+	local toggle -- assigned below; option buttons close the list through it
+
+	local function rebuild()
+		for _, b in optionBtns do b.btn:Destroy() end
+		table.clear(optionBtns)
+		for i, opt in options do
+			local ob = create("TextButton", {
+				Text = "", AutoButtonColor = false, BackgroundColor3 = Theme.Secondary,
+				Size = UDim2.new(1, 0, 0, 28), LayoutOrder = i, BorderSizePixel = 0, Parent = list,
 			})
-			local valLbl = create("TextLabel", {
-				BackgroundTransparency = 1, Text = "",
-				FontFace = FONT_MAIN, TextColor3 = Theme.SubText, TextSize = 13,
-				TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
-				AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -32, 0.5, 0),
-				Size = UDim2.new(0.5, -42, 1, 0), Parent = header,
+			corner(ob, 5)
+			local txt = create("TextLabel", {
+				BackgroundTransparency = 1, Text = opt, FontFace = FONT_MAIN,
+				TextColor3 = selected[opt] and Theme.Accent or Theme.SubText, TextSize = 13,
+				TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.new(0, 8, 0, 0),
+				Size = UDim2.new(1, -30, 1, 0), Parent = ob,
 			})
-			local chev = icon("chevron-small-down", 16, false, Theme.SubText)
-			chev.AnchorPoint = Vector2.new(1, 0.5)
-			chev.Position = UDim2.new(1, -10, 0.5, 0)
-			chev.Parent = header
+			scope:Bind(txt, "TextColor3", function(c) return selected[opt] and c.Accent or c.SubText end)
+			local check = icon("check", 14, false, Theme.Accent)
+			check.AnchorPoint = Vector2.new(1, 0.5)
+			check.Position = UDim2.new(1, -8, 0.5, 0)
+			check.Visible = selected[opt] == true
+			check.Parent = ob
 
-			local MAX_VISIBLE = dcfg.MaxVisible or 6
-			local list = create("ScrollingFrame", {
-				BackgroundTransparency = 1, BorderSizePixel = 0,
-				Position = UDim2.new(0, 0, 0, 30),
-				Size = UDim2.new(1, 0, 0, 0),
-				CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-				ScrollBarThickness = 2, ScrollBarImageColor3 = Theme.Stroke,
-				Visible = false, Parent = row,
-			}, {
-				create("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }),
-				create("UIPadding", { PaddingLeft = UDim.new(0,8), PaddingRight = UDim.new(0,8), PaddingBottom = UDim.new(0,8) }),
-			})
-
-			local function updateValLabel()
-				local picked = {}
-				for _, o in options do if selected[o] then table.insert(picked, o) end end
-				valLbl.Text = #picked == 0 and "None" or table.concat(picked, ", ")
-			end
-
-			local optionBtns = {}
-			local open = false
-			local toggle -- assigned below; option buttons close the list through it
-
-			local function rebuild()
-				for _, b in optionBtns do b.btn:Destroy() end
-				table.clear(optionBtns)
-				for i, opt in options do
-					local ob = create("TextButton", {
-						Text = "", AutoButtonColor = false, BackgroundColor3 = Theme.Secondary,
-						Size = UDim2.new(1, 0, 0, 28), LayoutOrder = i, BorderSizePixel = 0, Parent = list,
-					})
-					corner(ob, 5)
-					local txt = create("TextLabel", {
-						BackgroundTransparency = 1, Text = opt, FontFace = FONT_MAIN,
-						TextColor3 = selected[opt] and Theme.Accent or Theme.SubText, TextSize = 13,
-						TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.new(0, 8, 0, 0),
-						Size = UDim2.new(1, -30, 1, 0), Parent = ob,
-					})
-					scope:Bind(txt, "TextColor3", function(c) return selected[opt] and c.Accent or c.SubText end)
-					local check = icon("check", 14, false, Theme.Accent)
-					check.AnchorPoint = Vector2.new(1, 0.5)
-					check.Position = UDim2.new(1, -8, 0.5, 0)
-					check.Visible = selected[opt] == true
-					check.Parent = ob
-
-					hoverable(scope, ob, ob, "BackgroundColor3", "Secondary", "ElementHover")
-					ob.Activated:Connect(function()
-						if multi then
-							selected[opt] = not selected[opt]
-						else
-							table.clear(selected); selected[opt] = true
-						end
-						for _, b in optionBtns do
-							local on = selected[b.opt] == true
-							b.check.Visible = on
-							scope:Update(b.txt, "TextColor3", TI)
-						end
-						updateValLabel()
-						if multi then
-							local out = {}
-							for _, o in options do if selected[o] then table.insert(out, o) end end
-							el:_fire(out)
-						else
-							el:_fire(opt)
-						end
-						if not multi then
-							task.wait(0.05)
-							toggle(false)
-						end
-					end)
-					table.insert(optionBtns, { btn = ob, opt = opt, txt = txt, check = check })
+			hoverable(scope, ob, ob, "BackgroundColor3", "Secondary", "ElementHover")
+			ob.Activated:Connect(function()
+				if multi then
+					selected[opt] = not selected[opt]
+				else
+					table.clear(selected); selected[opt] = true
+				end
+				for _, b in optionBtns do
+					local on = selected[b.opt] == true
+					b.check.Visible = on
+					scope:Update(b.txt, "TextColor3", TI)
 				end
 				updateValLabel()
-			end
-
-			local function openHeight()
-				local n = math.min(#options, MAX_VISIBLE)
-				if n == 0 then return 38 end
-				return 30 + (n * 28) + ((n - 1) * 2) + 8
-			end
-
-			function toggle(force)
-				if force ~= nil then open = force else open = not open end
-				if open then list.Visible = true; list.Size = UDim2.new(1, 0, 0, openHeight() - 30) end
-				tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and openHeight() or 30) })
-				tween(chev, TI, { Rotation = open and 180 or 0 })
-				if not open then task.delay(0.12, function() if not open then list.Visible = false end end) end
-			end
-			header.Activated:Connect(function() toggle() end)
-			el._onLock = function() if open then toggle(false) end end
-
-			function el:Refresh(newOpts)
-				options = newOpts or options
-				rebuild()
-				if open then toggle(true) end
-			end
-			function el:Set(val)
-				table.clear(selected)
-				if type(val) == "table" then for _, x in val do selected[x] = true end
-				else selected[val] = true end
-				rebuild()
-			end
-			function el:Get()
-				local out = {}
-				for _, o in options do if selected[o] then table.insert(out, o) end end
-				return multi and out or out[1]
-			end
-			rebuild()
-			return el
+				if multi then
+					local out = {}
+					for _, o in options do if selected[o] then table.insert(out, o) end end
+					el:_fire(out)
+				else
+					el:_fire(opt)
+				end
+				if not multi then
+					task.wait(0.05)
+					toggle(false)
+				end
+			end)
+			table.insert(optionBtns, { btn = ob, opt = opt, txt = txt, check = check })
 		end
+		updateValLabel()
+	end
+
+	local function openHeight()
+		local n = math.min(#options, MAX_VISIBLE)
+		if n == 0 then return 38 end
+		return 30 + (n * 28) + ((n - 1) * 2) + 8
+	end
+
+	function toggle(force)
+		if force ~= nil then open = force else open = not open end
+		if open then list.Visible = true; list.Size = UDim2.new(1, 0, 0, openHeight() - 30) end
+		tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and openHeight() or 30) })
+		tween(chev, TI, { Rotation = open and 180 or 0 })
+		if not open then task.delay(0.12, function() if not open then list.Visible = false end end) end
+	end
+	header.Activated:Connect(function() toggle() end)
+	el._onLock = function() if open then toggle(false) end end
+
+	function el:Refresh(newOpts)
+		options = newOpts or options
+
+		-- Drop any selected values that no longer exist in options
+		local valid = {}
+		for _, o in options do valid[o] = true end
+		for k in pairs(selected) do
+			if not valid[k] then
+				selected[k] = nil
+			end
+		end
+
+		rebuild()
+		if open then toggle(true) end
+	end
+	function el:Set(val)
+		table.clear(selected)
+		if type(val) == "table" then for _, x in val do selected[x] = true end
+		else selected[val] = true end
+		rebuild()
+	end
+	function el:Get()
+		local out = {}
+		for _, o in options do if selected[o] then table.insert(out, o) end end
+		return multi and out or out[1]
+	end
+
+	-- Optional auto-refresh loop
+	if dcfg.Refresh then
+		local interval = math.max(0.2, tonumber(dcfg.Refreshinterval) or 5)
+		local alive = true
+		row.AncestryChanged:Connect(function(_, parent)
+			if not parent then alive = false end
+		end)
+		task.spawn(function()
+			while alive and row.Parent do
+				task.wait(interval)
+				if not alive or not row.Parent then break end
+				if type(dcfg.Options) == "function" then
+					local ok, newOpts = pcall(dcfg.Options)
+					if ok and type(newOpts) == "table" then
+						el:Refresh(newOpts)
+					end
+				elseif type(dcfg.GetOptions) == "function" then
+					local ok, newOpts = pcall(dcfg.GetOptions)
+					if ok and type(newOpts) == "table" then
+						el:Refresh(newOpts)
+					end
+				else
+					el:Refresh(options)
+				end
+			end
+		end)
+	end
+
+	rebuild()
+	return el
+end
 		-- Keybind: Callback(key) runs on press. Esc cancels, Backspace clears.
 		function Tab:CreateKeybind(kcfg)
 			kcfg = kcfg or {}
