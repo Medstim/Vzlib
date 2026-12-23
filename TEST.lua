@@ -2424,8 +2424,8 @@ end
 			function el:Get() return color end
 			return el
 		end
-
-		function Tab:CreateDropdown(dcfg)
+local options = type(dcfg.Options) == "function" and dcfg.Options() or (dcfg.Options or {})
+	function Tab:CreateDropdown(dcfg)
 	dcfg = dcfg or {}
 	local options = dcfg.Options or {}
 	local multi = dcfg.Multi or false
