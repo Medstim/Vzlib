@@ -535,6 +535,48 @@ local function bindDrag(region, onUpdate)
 	end
 end
 
+-- Drag a corner handle to resize. The top-left corner stays where it is.
+local function makeResizable(frame, handle, minSize, maxSize, onResize)
+	local active, startPos, startSize, startFramePos
+	handle.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			active = inp
+			startPos = inp.Position
+			startSize = Vector2.new(frame.Size.X.Offset, frame.Size.Y.Offset)
+			startFramePos = frame.Position
+		end
+	end)
+	local changed = UserInputService.InputChanged:Connect(function(inp)
+		if not active then return end
+		local mouseMove = active.UserInputType == Enum.UserInputType.MouseButton1
+			and inp.UserInputType == Enum.UserInputType.MouseMovement
+		if not mouseMove and inp ~= active then return end
+
+		local delta = inp.Position - startPos
+		local limit = maxSize or frame.Parent.AbsoluteSize
+		local w = math.clamp(startSize.X + delta.X, minSize.X, math.max(minSize.X, limit.X))
+		local h = math.clamp(startSize.Y + delta.Y, minSize.Y, math.max(minSize.Y, limit.Y))
+		-- even steps, so half the change is a whole pixel
+		local dw = 2 * math.floor((w - startSize.X) / 2 + 0.5)
+		local dh = 2 * math.floor((h - startSize.Y) / 2 + 0.5)
+
+		frame.Size = UDim2.fromOffset(startSize.X + dw, startSize.Y + dh)
+		frame.Position = UDim2.new(
+			startFramePos.X.Scale, startFramePos.X.Offset + dw / 2,
+			startFramePos.Y.Scale, startFramePos.Y.Offset + dh / 2)
+		onResize(startSize.X + dw, startSize.Y + dh)
+	end)
+	local ended = UserInputService.InputEnded:Connect(function(inp)
+		if active and (inp == active or inp.UserInputType == Enum.UserInputType.MouseButton1) then
+			active = nil
+		end
+	end)
+	return function()
+		changed:Disconnect()
+		ended:Disconnect()
+	end
+end
+
 local function getGuiParent()
 	if gethui then return gethui() end
 	local ok, cg = pcall(function()
@@ -796,6 +838,9 @@ function Library:CreateWindow(cfg)
 	local WIN_W, WIN_H = winSize.X, winSize.Y
 
 	local Window = { Tabs = {}, _current = nil, _scope = scope, _overrides = overrides, _cleanups = {} }
+	Window.Flags = {}       -- Window.Flags.MyFlag:Get()
+	Window._savedFlags = {} -- values loaded from the config file
+	local tip               -- shared tooltip, created further down
 	Window.ErrorNotifications = cfg.ErrorNotifications ~= false
 	Window.OnError = cfg.OnError
 
@@ -993,7 +1038,7 @@ function Library:CreateWindow(cfg)
 			bindingKey = false
 			if inp.KeyCode ~= Enum.KeyCode.Escape then currentToggleKey = inp.KeyCode end
 			if onKeyBound then onKeyBound() end
-		elseif not gp and inp.KeyCode == currentToggleKey then
+		elseif not gp and not Window._capturing and inp.KeyCode == currentToggleKey then
 			hidden = not hidden
 			Window.Instance.Visible = not hidden
 		end
@@ -1126,6 +1171,28 @@ function Library:CreateWindow(cfg)
 
 	table.insert(Window._cleanups, makeDraggable(BG, TopBar))
 
+	local resizeGrip
+	if cfg.Resizable ~= false then
+		resizeGrip = create("TextButton", {
+			Name = "ResizeGrip", Text = "", AutoButtonColor = false, BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1),
+			Size = UDim2.fromOffset(20, 20), ZIndex = 30, Parent = BG,
+		})
+		for _, p in { Vector2.new(13, 13), Vector2.new(8, 13), Vector2.new(13, 8) } do
+			create("Frame", {
+				BackgroundColor3 = Theme.SubText, BorderSizePixel = 0,
+				Position = UDim2.fromOffset(p.X, p.Y), Size = UDim2.fromOffset(3, 3),
+				ZIndex = 31, Parent = resizeGrip,
+			})
+		end
+		local minSize = cfg.MinSize or Vector2.new(math.min(520, WIN_W), math.min(320, WIN_H))
+		table.insert(Window._cleanups, makeResizable(BG, resizeGrip, minSize, cfg.MaxSize, function(w, h)
+			WIN_W, WIN_H = w, h
+			Window._sizeChosen = true
+			if Window._queueSave then Window._queueSave() end
+		end))
+	end
+
 	local destroyed = false
 	function Window:Destroy()
 		if destroyed then return end
@@ -1142,6 +1209,7 @@ function Library:CreateWindow(cfg)
 	local minimized = false
 	local function setMinimized(state)
 		minimized = state
+		if resizeGrip then resizeGrip.Visible = not minimized end
 		if minimized then Body.Visible = false end
 		tween(BG, TI_S, { Size = UDim2.fromOffset(WIN_W, minimized and 45 or WIN_H) })
 		if not minimized then
@@ -1553,7 +1621,7 @@ function Tab:CreateStatList(scfg)
 	end
 
 	local leftX = hasIcon and 34 or 12
-	create("TextLabel", {
+	local title = create("TextLabel", {
 		BackgroundTransparency = 1,
 		Text = scfg.Name or "Notes",
 		FontFace = FONT_MAIN,
@@ -1567,6 +1635,8 @@ function Tab:CreateStatList(scfg)
 		Size = UDim2.new(1, -(leftX + 34), 1, 0),
 		Parent = header,
 	})
+
+	el._label, el._name = title, title.Text
 
 	local chev = icon("chevron-small-down", 16, false, Theme.SubText)
 	chev.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1787,7 +1857,7 @@ function Tab:CreateToggle(tocfg)
 		LayoutOrder = 1,
 		Parent = textContainer,
 	})
-	el._label = titleLbl
+	el._label, el._name = titleLbl, titleLbl.Text
 
 	if hasDesc then
 		create("TextLabel", {
@@ -1861,10 +1931,81 @@ function Tab:CreateToggle(tocfg)
 	end
 	function el:Get() return state end
 
-	row.Activated:Connect(function() el:Set(not state) end)
+	row.Activated:Connect(function()
+		if not el:IsLocked() then el:Set(not state) end
+	end)
+
+	-- ToggleKey option: Enum.KeyCode.F or "F" flips the toggle from the keyboard
+	local toggleKey = tocfg.ToggleKey
+	if type(toggleKey) == "string" then
+		local ok, key = pcall(function() return Enum.KeyCode[toggleKey:upper()] end)
+		if not ok then ok, key = pcall(function() return Enum.KeyCode[toggleKey] end) end
+		toggleKey = ok and key or nil
+		if not toggleKey then warn("[VaehzUI] Unknown ToggleKey: " .. tocfg.ToggleKey) end
+	end
+	if toggleKey then
+		-- a key the user picked earlier wins over the script's default
+		local keySlot = tocfg.Flag and (tocfg.Flag .. "__key")
+		local savedName = keySlot and Window._savedFlags[keySlot]
+		if type(savedName) == "string" then
+			local ok, key = pcall(function() return Enum.KeyCode[savedName] end)
+			if ok and key then toggleKey = key end
+		end
+
+		local capturing = false
+		textContainer.Size = UDim2.new(1, -150, 1, 0)
+		local badge = create("TextButton", {
+			BackgroundColor3 = Theme.Secondary, BorderSizePixel = 0, AutoButtonColor = false,
+			FontFace = FONT_TITLE, TextColor3 = Theme.SubText, TextSize = 12,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, hasDesc and -48 or -58, 0.5, 0),
+			Size = UDim2.fromOffset(80, 20), Parent = row,
+		})
+		corner(badge, 4)
+		stroke(badge, Theme.Stroke, STROKE_T)
+
+		local function show()
+			badge.Text = capturing and "Press..." or (toggleKey == Enum.KeyCode.Unknown and "None" or toggleKey.Name)
+		end
+		local function stopCapture()
+			capturing = false
+			task.defer(function() Window._capturing = false end) -- ignore the press that was just bound
+			show()
+		end
+		show()
+
+		badge.Activated:Connect(function()
+			if el:IsLocked() or Window._capturing then return end
+			capturing, Window._capturing = true, true
+			show()
+		end)
+		el._onLock = function() if capturing then stopCapture() end end
+
+		el:_own(UserInputService.InputBegan:Connect(function(inp, gp)
+			if inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
+			if capturing then
+				if inp.KeyCode ~= Enum.KeyCode.Escape then
+					toggleKey = inp.KeyCode == Enum.KeyCode.Backspace and Enum.KeyCode.Unknown or inp.KeyCode
+					if keySlot then
+						Window._savedFlags[keySlot] = toggleKey.Name
+						if Window._queueSave then Window._queueSave() end
+					end
+				end
+				stopCapture()
+			elseif not gp and not bindingKey and not Window._capturing and not el:IsLocked()
+				and toggleKey ~= Enum.KeyCode.Unknown and inp.KeyCode == toggleKey then
+				el:Set(not state)
+			end
+		end))
+		el:_own(function() if capturing then stopCapture() end end)
+	end
 	if state then
-		el:_fire(true)
-		task.defer(startLoop) -- lets the rest of your script set up first
+		-- deferred so the toggle is returned before its callback runs; no popup on load
+		task.defer(function()
+			if not isOn() then return end
+			safeCall(Window, ("Toggle '%s'"):format(tostring(el._name)), tocfg.Callback, true)
+			startLoop()
+		end)
 	end
 	return el
 end
@@ -2015,16 +2156,19 @@ end
 			corner(knob, 7)
 			scope:Bind(knob, "BackgroundColor3", "Knob")
 
-			local function apply(alpha, fire)
+			local function apply(alpha, fire, onlyIfChanged)
 				local raw = min + (max - min) * alpha
-				value = math.clamp(math.floor(raw / inc + 0.5) * inc, min, max)
+				local new = math.clamp(math.floor(raw / inc + 0.5) * inc, min, max)
+				new = tonumber(string.format("%.10g", new)) -- no 0.30000000000000004
+				if onlyIfChanged and new == value then fire = false end
+				value = new
 				local a = (max - min) == 0 and 0 or (value - min) / (max - min)
 				fill.Size = UDim2.new(a, 0, 1, 0)
 				knob.Position = UDim2.new(a, 0, 0.5, 0)
 				valBox.Text = format(value)
 				if fire then el:_fire(value) end
 			end
-			el:_own(bindDrag(track, function(ax) apply(ax, true) end))
+			el:_own(bindDrag(track, function(ax) apply(ax, true, true) end))
 
 			valBox.Focused:Connect(function()
 				boxStroke.Transparency = 0.1
@@ -2338,6 +2482,66 @@ end
 			rebuild()
 			return el
 		end
+		-- Keybind: Callback(key) runs on press. Esc cancels, Backspace clears.
+		function Tab:CreateKeybind(kcfg)
+			kcfg = kcfg or {}
+			local key = kcfg.Default or Enum.KeyCode.Unknown
+			local capturing = false
+			local el = newElement({ Kind = "Keybind", Class = "TextButton", Height = 36, Callback = kcfg.Callback })
+			local row = el.Instance
+
+			el:_addLabel({ Text = kcfg.Name or "Keybind", Size = UDim2.new(1, -120, 1, 0) })
+			local keyLbl = create("TextLabel", {
+				BackgroundColor3 = Theme.Secondary, BorderSizePixel = 0,
+				FontFace = FONT_TITLE, TextColor3 = Theme.Accent, TextSize = 13,
+				AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
+				Size = UDim2.fromOffset(96, 24), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row,
+			})
+			corner(keyLbl, 5)
+
+			local function show()
+				keyLbl.Text = capturing and "Press key..." or (key == Enum.KeyCode.Unknown and "None" or key.Name)
+			end
+			local function stopCapture()
+				capturing = false
+				task.defer(function() Window._capturing = false end)
+				show()
+			end
+
+			function el:Set(newKey)
+				if type(newKey) == "string" then newKey = Enum.KeyCode[newKey] end
+				key = newKey or Enum.KeyCode.Unknown
+				show()
+			end
+			function el:Get() return key end
+
+			row.Activated:Connect(function()
+				if el:IsLocked() or Window._capturing then return end
+				capturing, Window._capturing = true, true
+				show()
+			end)
+			el._onLock = function() if capturing then stopCapture() end end
+
+			local conn = UserInputService.InputBegan:Connect(function(inp, gp)
+				if inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
+				if capturing then
+					if inp.KeyCode == Enum.KeyCode.Backspace then
+						el:Set(Enum.KeyCode.Unknown)
+					elseif inp.KeyCode ~= Enum.KeyCode.Escape then
+						el:Set(inp.KeyCode)
+					end
+					stopCapture()
+				elseif not gp and not Window._capturing and not el:IsLocked()
+					and key ~= Enum.KeyCode.Unknown and inp.KeyCode == key then
+					el:_fire(key)
+				end
+			end)
+			el:_own(conn)
+			el:_own(function() if capturing then stopCapture() end end)
+			show()
+			return el
+		end
+
 		function Tab:CreateThemeGrid(gcfg)
 			gcfg = gcfg or {}
 			local el = newElement({ Kind = "ThemeGrid", Plain = true, Height = 0, AutoY = true, Callback = gcfg.Callback })
@@ -2401,14 +2605,64 @@ end
 		local ELEMENT_METHODS = {
 			"CreateLabel", "CreateWarning", "CreateButton", "CreateStatList",
 			"CreateToggle", "CreateStat", "CreateSlider", "CreateTextbox",
-			"CreateColorPicker", "CreateDropdown", "CreateThemeGrid",
+			"CreateColorPicker", "CreateDropdown", "CreateThemeGrid", "CreateKeybind",
 		}
 		
-		-- Adds the Tooltip option to every element that takes a config table
+		-- Elements whose value can be saved with the Flag option
+		local FLAG_TYPES = {
+			CreateToggle = { boolean = true }, CreateSlider = { number = true },
+			CreateTextbox = { string = true }, CreateColorPicker = { Color3 = true },
+			CreateDropdown = { string = true, number = true, table = true },
+			CreateKeybind = { EnumItem = true },
+		}
+
+		local function decodeFlag(name, saved)
+			if name == "CreateColorPicker" and type(saved) == "table" then
+				local ok, color = pcall(Color3.fromHex, saved.color)
+				saved = ok and color or nil
+			elseif name == "CreateKeybind" and type(saved) == "string" then
+				local ok, key = pcall(function() return Enum.KeyCode[saved] end)
+				saved = ok and key or nil
+			end
+			if FLAG_TYPES[name][typeof(saved)] then return saved end
+			return nil
+		end
+
+		-- Adds the Tooltip, Notification and Flag options to every element that takes a config table
 		for _, name in ipairs(ELEMENT_METHODS) do
 			local original = Tab[name]
 			Tab[name] = function(self, ecfg, ...)
+				local flag = type(ecfg) == "table" and FLAG_TYPES[name] and ecfg.Flag
+				local saved
+				if flag then
+					saved = decodeFlag(name, Window._savedFlags[flag])
+					if saved ~= nil then
+						ecfg = table.clone(ecfg)
+						ecfg.Default = saved
+					end
+				end
+
 				local el = original(self, ecfg, ...)
+
+				if flag then
+					if Window.Flags[flag] then warn("[VaehzUI] Duplicate Flag: " .. tostring(flag)) end
+					Window.Flags[flag] = el
+					local fire, set = el._fire, el.Set
+					local function changed()
+						if Window._queueSave then Window._queueSave() end
+					end
+					function el:_fire(...) fire(self, ...); changed() end
+					function el:Set(...) set(self, ...); changed() end
+
+					-- run the callback with the restored value (toggles do this themselves)
+					if saved ~= nil and name ~= "CreateToggle" and name ~= "CreateKeybind" then
+						task.defer(function()
+							if el._destroyed then return end
+							safeCall(Window, ("%s '%s'"):format(el._kind, tostring(el._name)), ecfg.Callback, el:Get())
+						end)
+					end
+				end
+
 				if type(ecfg) == "table" then
 					if ecfg.Tooltip then el:SetTooltip(ecfg.Tooltip) end
 					-- set after creation, so a Default = true toggle doesn't pop up on load
@@ -2600,7 +2854,7 @@ end
 	Window.Instance = BG
 
 	-- One shared tooltip, parented to the ScreenGui so the window can't clip it
-	local tip = create("TextLabel", {
+	tip = create("TextLabel", {
 		Name = "Tooltip", Visible = false, ZIndex = 100, BorderSizePixel = 0,
 		BackgroundColor3 = scope.refs.Secondary, TextColor3 = scope.refs.Text,
 		FontFace = FONT_MAIN, TextSize = 12, TextWrapped = true,
@@ -2633,6 +2887,17 @@ end
 		local data = themeChosen and encodeTheme(scope.colors) or {}
 		if keyChosen then data.key = currentToggleKey.Name end
 		if positionChosen then data.position = Window.NotificationPosition end
+		if Window._sizeChosen then data.size = { WIN_W, WIN_H } end
+		for flag, el in Window.Flags do
+			local v = el:Get()
+			if typeof(v) == "Color3" then
+				v = { color = v:ToHex() }
+			elseif typeof(v) == "EnumItem" then
+				v = v.Name
+			end
+			Window._savedFlags[flag] = v
+		end
+		data.flags = Window._savedFlags
 		pcall(function() writefile(configFile, HttpService:JSONEncode(data)) end)
 	end
 	local function queueSave()
@@ -2640,12 +2905,20 @@ end
 		savePending = true
 		task.delay(0.5, function() if savePending then save() end end)
 	end
+	Window._queueSave = queueSave
 	table.insert(Window._cleanups, function() if savePending then save() end end)
 
 	if canSave then
 		pcall(function()
 			if not isfile(configFile) then return end
 			local data = HttpService:JSONDecode(readfile(configFile))
+			if type(data.flags) == "table" then Window._savedFlags = data.flags end
+			local size = data.size
+			if type(size) == "table" and type(size[1]) == "number" and type(size[2]) == "number" then
+				WIN_W, WIN_H = size[1], size[2]
+				BG.Size = UDim2.fromOffset(WIN_W, WIN_H)
+				Window._sizeChosen = true
+			end
 			local patch = decodeTheme(data)
 			if patch then
 				Window:SetTheme(patch, false)
@@ -2748,7 +3021,9 @@ end
 			themeChosen, keyChosen, savePending = false, false, false
 			Window.NotificationPosition, positionChosen = cfg.NotificationPosition, false
 			positionPicker:Set(cfg.NotificationPosition or Library.NotificationPosition)
-			if canSave then pcall(writefile, configFile, "{}") end
+			WIN_W, WIN_H, Window._sizeChosen = winSize.X, winSize.Y, false
+			BG.Size = UDim2.fromOffset(WIN_W, WIN_H)
+			save() -- keeps the saved element values
 			Window:Notify({ Type = "Success", Content = "Settings reset" })
 		end })
 	end
