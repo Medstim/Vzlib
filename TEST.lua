@@ -1586,7 +1586,7 @@ function Tab:CreateStatList(scfg)
 	})
 	corner(list, 6)
 
-	create("UIListLayout", {
+	local layout = create("UIListLayout", {
 		Padding = UDim.new(0, 0),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = list,
@@ -1604,11 +1604,9 @@ function Tab:CreateStatList(scfg)
 	local order = 0
 	local open = false
 
-local function openHeight()
-	local n = 0
-	for _ in pairs(items) do n += 1 end
-	return HEADER_H + math.max(n, 1) * ROW_H + PAD_Y * 2 + OUTER
-end
+	local function openHeight()
+		return HEADER_H + math.max(layout.AbsoluteContentSize.Y, ROW_H) + PAD_Y * 2 + OUTER
+	end
 
 	local function applySize()
 		local target = open and openHeight() or HEADER_H
@@ -1632,6 +1630,10 @@ end
 		end
 	end
 
+	layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		if open then applySize() end
+	end)
+
 	header.Activated:Connect(function() toggle() end)
 	el._onLock = function() if open then toggle(false) end end
 
@@ -1651,24 +1653,34 @@ end
 		local line = create("Frame", {
 			BackgroundTransparency = 1,
 			Size = UDim2.new(1, 0, 0, ROW_H),
+			AutomaticSize = Enum.AutomaticSize.Y,
 			LayoutOrder = order,
 			Parent = list,
 		})
 
-		if not isValueStat then
-			local infoLbl = create("TextLabel", {
+		-- Wraps instead of cutting off, and grows the row to fit
+		local function wrapped(text, themeColor, align)
+			return create("TextLabel", {
 				BackgroundTransparency = 1,
-				Text = name,
+				Text = text,
 				FontFace = NOTE_FONT,
-				TextColor3 = color or Theme.SubText,
+				TextColor3 = themeColor,
 				TextSize = 13,
-				TextXAlignment = Enum.TextXAlignment.Left,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Size = UDim2.new(1, 0, 1, 0),
+				TextWrapped = true,
+				TextXAlignment = align,
+				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
 				Parent = line,
+			}, {
+				create("UISizeConstraint", { MinSize = Vector2.new(0, ROW_H) }),
 			})
+		end
+
+		if not isValueStat then
+			local infoLbl = wrapped(name, color or Theme.SubText, Enum.TextXAlignment.Left)
 			items[name] = { frame = line, infoLbl = infoLbl }
 		else
+			-- The name takes only the width it needs
 			local nameLbl = create("TextLabel", {
 				BackgroundTransparency = 1,
 				Text = name,
@@ -1676,24 +1688,21 @@ end
 				TextColor3 = Theme.SubText,
 				TextSize = 13,
 				TextXAlignment = Enum.TextXAlignment.Left,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Size = UDim2.new(0.55, 0, 1, 0),
+				Size = UDim2.fromOffset(0, ROW_H),
+				AutomaticSize = Enum.AutomaticSize.X,
 				Parent = line,
 			})
 
-			local valLbl = create("TextLabel", {
-				BackgroundTransparency = 1,
-				Text = tostring(val),
-				FontFace = NOTE_FONT,
-				TextColor3 = color or Theme.Text,
-				TextSize = 13,
-				TextXAlignment = Enum.TextXAlignment.Right,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				AnchorPoint = Vector2.new(1, 0),
-				Position = UDim2.new(1, 0, 0, 0),
-				Size = UDim2.new(0.45, 0, 1, 0),
-				Parent = line,
-			})
+			-- The value gets everything left over, aligned to the right
+			local valLbl = wrapped(tostring(val), color or Theme.Text, Enum.TextXAlignment.Right)
+			valLbl.AnchorPoint = Vector2.new(1, 0)
+			valLbl.Position = UDim2.fromScale(1, 0)
+
+			local function fit()
+				valLbl.Size = UDim2.new(1, -(nameLbl.AbsoluteSize.X + 10), 0, 0)
+			end
+			nameLbl:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+			fit()
 
 			items[name] = { frame = line, nameLbl = nameLbl, valLbl = valLbl }
 		end
