@@ -2331,244 +2331,283 @@ end
 		end
 
 		function Tab:CreateColorPicker(ccfg)
-			ccfg = ccfg or {}
-			local color = ccfg.Default or Color3.fromRGB(255, 0, 0)
-			local h, s, v = color:ToHSV()
+	ccfg = ccfg or {}
+	local color = ccfg.Default or Color3.fromRGB(255, 0, 0)
+	local h, s, v = color:ToHSV()
 
-			local el = newElement({ Kind = "ColorPicker", Height = 30, Callback = ccfg.Callback })
-			local row = el.Instance
-			row.ClipsDescendants = true
+	local el = newElement({ Kind = "ColorPicker", Height = 30, Callback = ccfg.Callback })
+	local row = el.Instance
+	row.ClipsDescendants = true
 
-			local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), Parent = row })
-			el:_addLabel({ Text = ccfg.Name or "Color", Size = UDim2.new(1, -60, 1, 0), Parent = header })
-			local swatch = create("Frame", {
-				BackgroundColor3 = color, AnchorPoint = Vector2.new(1, 0.5),
-				Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(34, 18),
-				BorderSizePixel = 0, Parent = header,
+	local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), Parent = row })
+	el:_addLabel({ Text = ccfg.Name or "Color", Size = UDim2.new(1, -60, 1, 0), Parent = header })
+	local swatch = create("Frame", {
+		BackgroundColor3 = color, AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(34, 18),
+		BorderSizePixel = 0, Parent = header,
+	})
+	corner(swatch, 4); stroke(swatch, Theme.Stroke, 0.4)
+
+	local body = create("Frame", {
+		BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 30),
+		Size = UDim2.new(1, 0, 0, 130), Visible = false, Parent = row,
+	})
+	create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), Parent = body })
+
+	local sv = create("Frame", {
+		BackgroundColor3 = Color3.fromHSV(h, 1, 1), Size = UDim2.new(1, -34, 1, 0),
+		BorderSizePixel = 0, Parent = body,
+	})
+	corner(sv, 4)
+	create("Frame", { BackgroundColor3 = Color3.new(1,1,1), Size = UDim2.new(1,0,1,0), BorderSizePixel = 0, Parent = sv }, {
+		create("UIGradient", { Color = ColorSequence.new(Color3.new(1,1,1)), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0,0), NumberSequenceKeypoint.new(1,1) }) }),
+		create("UICorner", { CornerRadius = UDim.new(0,4) }),
+	})
+	create("Frame", { BackgroundColor3 = Color3.new(0,0,0), Size = UDim2.new(1,0,1,0), BorderSizePixel = 0, Parent = sv }, {
+		create("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(0,0,0)), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0,1), NumberSequenceKeypoint.new(1,0) }) }),
+		create("UICorner", { CornerRadius = UDim.new(0,4) }),
+	})
+	local svCursor = create("Frame", {
+		BackgroundColor3 = Color3.new(1,1,1), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(s, 0, 1 - v, 0), Size = UDim2.fromOffset(8, 8),
+		BorderSizePixel = 0, ZIndex = 5, Parent = sv,
+	})
+	corner(svCursor, 4); stroke(svCursor, Color3.new(0,0,0), 0.2)
+
+	local hue = create("Frame", {
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0),
+		Size = UDim2.new(0, 22, 1, 0), BorderSizePixel = 0, Parent = body,
+	})
+	corner(hue, 4)
+	create("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255,0,0)),
+			ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255,255,0)),
+			ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0,255,0)),
+			ColorSequenceKeypoint.new(0.50, Color3.fromRGB(0,255,255)),
+			ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0,0,255)),
+			ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255,0,255)),
+			ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255,0,0)),
+		}),
+		Parent = hue,
+	})
+	local hueCursor = create("Frame", {
+		BackgroundColor3 = Color3.new(1,1,1), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, h, 0), Size = UDim2.new(1, 4, 0, 4),
+		BorderSizePixel = 0, ZIndex = 5, Parent = hue,
+	})
+	corner(hueCursor, 2); stroke(hueCursor, Color3.new(0,0,0), 0.2)
+
+	local function refresh(fire)
+		color = Color3.fromHSV(h, s, v)
+		sv.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+		svCursor.Position = UDim2.new(s, 0, 1 - v, 0)
+		hueCursor.Position = UDim2.new(0.5, 0, h, 0)
+		swatch.BackgroundColor3 = color
+		if fire then el:_fire(color) end
+	end
+	el:_own(bindDrag(sv, function(ax, ay) s = ax; v = 1 - ay; refresh(true) end))
+	el:_own(bindDrag(hue, function(_, ay) h = ay; refresh(true) end))
+
+	local open = false
+	local function setOpen(state)
+		open = state
+		if open then body.Visible = true end
+		tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and 166 or 30) })
+		if not open then task.delay(0.12, function() if not open then body.Visible = false end end) end
+	end
+	header.Activated:Connect(function() setOpen(not open) end)
+	el._onLock = function() if open then setOpen(false) end end
+
+	function el:Set(c, silent) h, s, v = c:ToHSV(); refresh(not silent) end
+	function el:Get() return color end
+	return el
+end
+
+function Tab:CreateDropdown(dcfg)
+	dcfg = dcfg or {}
+	local options = type(dcfg.Options) == "function" and dcfg.Options() or (dcfg.Options or {})
+	local multi = dcfg.Multi or false
+	local selected = {}
+	if dcfg.Default then
+		if type(dcfg.Default) == "table" then
+			for _, d in dcfg.Default do selected[d] = true end
+		else selected[dcfg.Default] = true end
+	end
+
+	local el = newElement({ Kind = "Dropdown", Height = 30, Callback = dcfg.Callback })
+	local row = el.Instance
+	row.ClipsDescendants = true
+
+	local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), Parent = row })
+	el:_addLabel({
+		Text = dcfg.Name or "Dropdown",
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Size = UDim2.new(0.5, -10, 1, 0),
+		Parent = header,
+	})
+	local valLbl = create("TextLabel", {
+		BackgroundTransparency = 1, Text = "",
+		FontFace = FONT_MAIN, TextColor3 = Theme.SubText, TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -32, 0.5, 0),
+		Size = UDim2.new(0.5, -42, 1, 0), Parent = header,
+	})
+	local chev = icon("chevron-small-down", 16, false, Theme.SubText)
+	chev.AnchorPoint = Vector2.new(1, 0.5)
+	chev.Position = UDim2.new(1, -10, 0.5, 0)
+	chev.Parent = header
+
+	local MAX_VISIBLE = dcfg.MaxVisible or 6
+	local list = create("ScrollingFrame", {
+		BackgroundTransparency = 1, BorderSizePixel = 0,
+		Position = UDim2.new(0, 0, 0, 30),
+		Size = UDim2.new(1, 0, 0, 0),
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 2, ScrollBarImageColor3 = Theme.Stroke,
+		Visible = false, Parent = row,
+	}, {
+		create("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }),
+		create("UIPadding", { PaddingLeft = UDim.new(0,8), PaddingRight = UDim.new(0,8), PaddingBottom = UDim.new(0,8) }),
+	})
+
+	local function updateValLabel()
+		local picked = {}
+		for _, o in options do if selected[o] then table.insert(picked, o) end end
+		valLbl.Text = #picked == 0 and "None" or table.concat(picked, ", ")
+	end
+
+	local optionBtns = {}
+	local open = false
+	local toggle -- assigned below; option buttons close the list through it
+
+	local function rebuild()
+		for _, b in optionBtns do b.btn:Destroy() end
+		table.clear(optionBtns)
+		for i, opt in options do
+			local ob = create("TextButton", {
+				Text = "", AutoButtonColor = false, BackgroundColor3 = Theme.Secondary,
+				Size = UDim2.new(1, 0, 0, 28), LayoutOrder = i, BorderSizePixel = 0, Parent = list,
 			})
-			corner(swatch, 4); stroke(swatch, Theme.Stroke, 0.4)
-
-			local body = create("Frame", {
-				BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 30),
-				Size = UDim2.new(1, 0, 0, 130), Visible = false, Parent = row,
+			corner(ob, 5)
+			local txt = create("TextLabel", {
+				BackgroundTransparency = 1, Text = opt, FontFace = FONT_MAIN,
+				TextColor3 = selected[opt] and Theme.Accent or Theme.SubText, TextSize = 13,
+				TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.new(0, 8, 0, 0),
+				Size = UDim2.new(1, -30, 1, 0), Parent = ob,
 			})
-			create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), Parent = body })
+			scope:Bind(txt, "TextColor3", function(c) return selected[opt] and c.Accent or c.SubText end)
+			local check = icon("check", 14, false, Theme.Accent)
+			check.AnchorPoint = Vector2.new(1, 0.5)
+			check.Position = UDim2.new(1, -8, 0.5, 0)
+			check.Visible = selected[opt] == true
+			check.Parent = ob
 
-			local sv = create("Frame", {
-				BackgroundColor3 = Color3.fromHSV(h, 1, 1), Size = UDim2.new(1, -34, 1, 0),
-				BorderSizePixel = 0, Parent = body,
-			})
-			corner(sv, 4)
-			create("Frame", { BackgroundColor3 = Color3.new(1,1,1), Size = UDim2.new(1,0,1,0), BorderSizePixel = 0, Parent = sv }, {
-				create("UIGradient", { Color = ColorSequence.new(Color3.new(1,1,1)), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0,0), NumberSequenceKeypoint.new(1,1) }) }),
-				create("UICorner", { CornerRadius = UDim.new(0,4) }),
-			})
-			create("Frame", { BackgroundColor3 = Color3.new(0,0,0), Size = UDim2.new(1,0,1,0), BorderSizePixel = 0, Parent = sv }, {
-				create("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(0,0,0)), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0,1), NumberSequenceKeypoint.new(1,0) }) }),
-				create("UICorner", { CornerRadius = UDim.new(0,4) }),
-			})
-			local svCursor = create("Frame", {
-				BackgroundColor3 = Color3.new(1,1,1), AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.new(s, 0, 1 - v, 0), Size = UDim2.fromOffset(8, 8),
-				BorderSizePixel = 0, ZIndex = 5, Parent = sv,
-			})
-			corner(svCursor, 4); stroke(svCursor, Color3.new(0,0,0), 0.2)
-
-			local hue = create("Frame", {
-				AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0),
-				Size = UDim2.new(0, 22, 1, 0), BorderSizePixel = 0, Parent = body,
-			})
-			corner(hue, 4)
-			create("UIGradient", {
-				Rotation = 90,
-				Color = ColorSequence.new({
-					ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255,0,0)),
-					ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255,255,0)),
-					ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0,255,0)),
-					ColorSequenceKeypoint.new(0.50, Color3.fromRGB(0,255,255)),
-					ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0,0,255)),
-					ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255,0,255)),
-					ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255,0,0)),
-				}),
-				Parent = hue,
-			})
-			local hueCursor = create("Frame", {
-				BackgroundColor3 = Color3.new(1,1,1), AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.new(0.5, 0, h, 0), Size = UDim2.new(1, 4, 0, 4),
-				BorderSizePixel = 0, ZIndex = 5, Parent = hue,
-			})
-			corner(hueCursor, 2); stroke(hueCursor, Color3.new(0,0,0), 0.2)
-
-			local function refresh(fire)
-				color = Color3.fromHSV(h, s, v)
-				sv.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
-				svCursor.Position = UDim2.new(s, 0, 1 - v, 0)
-				hueCursor.Position = UDim2.new(0.5, 0, h, 0)
-				swatch.BackgroundColor3 = color
-				if fire then el:_fire(color) end
-			end
-			el:_own(bindDrag(sv, function(ax, ay) s = ax; v = 1 - ay; refresh(true) end))
-			el:_own(bindDrag(hue, function(_, ay) h = ay; refresh(true) end))
-
-			local open = false
-			local function setOpen(state)
-				open = state
-				if open then body.Visible = true end
-				tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and 166 or 30) })
-				if not open then task.delay(0.12, function() if not open then body.Visible = false end end) end
-			end
-			header.Activated:Connect(function() setOpen(not open) end)
-			el._onLock = function() if open then setOpen(false) end end
-
-			function el:Set(c, silent) h, s, v = c:ToHSV(); refresh(not silent) end
-			function el:Get() return color end
-			return el
-		end
-
-		function Tab:CreateDropdown(dcfg)
-			dcfg = dcfg or {}
-			local options = dcfg.Options or {}
-			local multi = dcfg.Multi or false
-			local selected = {}
-			if dcfg.Default then
-				if type(dcfg.Default) == "table" then
-					for _, d in dcfg.Default do selected[d] = true end
-				else selected[dcfg.Default] = true end
-			end
-
-			local el = newElement({ Kind = "Dropdown", Height = 30, Callback = dcfg.Callback })
-			local row = el.Instance
-			row.ClipsDescendants = true
-
-			local header = create("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 30), Parent = row })
-			el:_addLabel({
-				Text = dcfg.Name or "Dropdown",
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Size = UDim2.new(0.5, -10, 1, 0),
-				Parent = header,
-			})
-			local valLbl = create("TextLabel", {
-				BackgroundTransparency = 1, Text = "",
-				FontFace = FONT_MAIN, TextColor3 = Theme.SubText, TextSize = 13,
-				TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
-				AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -32, 0.5, 0),
-				Size = UDim2.new(0.5, -42, 1, 0), Parent = header,
-			})
-			local chev = icon("chevron-small-down", 16, false, Theme.SubText)
-			chev.AnchorPoint = Vector2.new(1, 0.5)
-			chev.Position = UDim2.new(1, -10, 0.5, 0)
-			chev.Parent = header
-
-			local MAX_VISIBLE = dcfg.MaxVisible or 6
-			local list = create("ScrollingFrame", {
-				BackgroundTransparency = 1, BorderSizePixel = 0,
-				Position = UDim2.new(0, 0, 0, 30),
-				Size = UDim2.new(1, 0, 0, 0),
-				CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-				ScrollBarThickness = 2, ScrollBarImageColor3 = Theme.Stroke,
-				Visible = false, Parent = row,
-			}, {
-				create("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }),
-				create("UIPadding", { PaddingLeft = UDim.new(0,8), PaddingRight = UDim.new(0,8), PaddingBottom = UDim.new(0,8) }),
-			})
-
-			local function updateValLabel()
-				local picked = {}
-				for _, o in options do if selected[o] then table.insert(picked, o) end end
-				valLbl.Text = #picked == 0 and "None" or table.concat(picked, ", ")
-			end
-
-			local optionBtns = {}
-			local open = false
-			local toggle -- assigned below; option buttons close the list through it
-
-			local function rebuild()
-				for _, b in optionBtns do b.btn:Destroy() end
-				table.clear(optionBtns)
-				for i, opt in options do
-					local ob = create("TextButton", {
-						Text = "", AutoButtonColor = false, BackgroundColor3 = Theme.Secondary,
-						Size = UDim2.new(1, 0, 0, 28), LayoutOrder = i, BorderSizePixel = 0, Parent = list,
-					})
-					corner(ob, 5)
-					local txt = create("TextLabel", {
-						BackgroundTransparency = 1, Text = opt, FontFace = FONT_MAIN,
-						TextColor3 = selected[opt] and Theme.Accent or Theme.SubText, TextSize = 13,
-						TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.new(0, 8, 0, 0),
-						Size = UDim2.new(1, -30, 1, 0), Parent = ob,
-					})
-					scope:Bind(txt, "TextColor3", function(c) return selected[opt] and c.Accent or c.SubText end)
-					local check = icon("check", 14, false, Theme.Accent)
-					check.AnchorPoint = Vector2.new(1, 0.5)
-					check.Position = UDim2.new(1, -8, 0.5, 0)
-					check.Visible = selected[opt] == true
-					check.Parent = ob
-
-					hoverable(scope, ob, ob, "BackgroundColor3", "Secondary", "ElementHover")
-					ob.Activated:Connect(function()
-						if multi then
-							selected[opt] = not selected[opt]
-						else
-							table.clear(selected); selected[opt] = true
-						end
-						for _, b in optionBtns do
-							local on = selected[b.opt] == true
-							b.check.Visible = on
-							scope:Update(b.txt, "TextColor3", TI)
-						end
-						updateValLabel()
-						if multi then
-							local out = {}
-							for _, o in options do if selected[o] then table.insert(out, o) end end
-							el:_fire(out)
-						else
-							el:_fire(opt)
-						end
-						if not multi then
-							task.wait(0.05)
-							toggle(false)
-						end
-					end)
-					table.insert(optionBtns, { btn = ob, opt = opt, txt = txt, check = check })
+			hoverable(scope, ob, ob, "BackgroundColor3", "Secondary", "ElementHover")
+			ob.Activated:Connect(function()
+				if multi then
+					selected[opt] = not selected[opt]
+				else
+					table.clear(selected); selected[opt] = true
+				end
+				for _, b in optionBtns do
+					local on = selected[b.opt] == true
+					b.check.Visible = on
+					scope:Update(b.txt, "TextColor3", TI)
 				end
 				updateValLabel()
-			end
-
-			local function openHeight()
-				local n = math.min(#options, MAX_VISIBLE)
-				if n == 0 then return 38 end
-				return 30 + (n * 28) + ((n - 1) * 2) + 8
-			end
-
-			function toggle(force)
-				if force ~= nil then open = force else open = not open end
-				if open then list.Visible = true; list.Size = UDim2.new(1, 0, 0, openHeight() - 30) end
-				tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and openHeight() or 30) })
-				tween(chev, TI, { Rotation = open and 180 or 0 })
-				if not open then task.delay(0.12, function() if not open then list.Visible = false end end) end
-			end
-			header.Activated:Connect(function() toggle() end)
-			el._onLock = function() if open then toggle(false) end end
-
-			function el:Refresh(newOpts)
-				options = newOpts or options
-				rebuild()
-				if open then toggle(true) end
-			end
-			function el:Set(val)
-				table.clear(selected)
-				if type(val) == "table" then for _, x in val do selected[x] = true end
-				else selected[val] = true end
-				rebuild()
-			end
-			function el:Get()
-				local out = {}
-				for _, o in options do if selected[o] then table.insert(out, o) end end
-				return multi and out or out[1]
-			end
-			rebuild()
-			return el
+				if multi then
+					local out = {}
+					for _, o in options do if selected[o] then table.insert(out, o) end end
+					el:_fire(out)
+				else
+					el:_fire(opt)
+				end
+				if not multi then
+					task.wait(0.05)
+					toggle(false)
+				end
+			end)
+			table.insert(optionBtns, { btn = ob, opt = opt, txt = txt, check = check })
 		end
+		updateValLabel()
+	end
+
+	local function openHeight()
+		local n = math.min(#options, MAX_VISIBLE)
+		if n == 0 then return 38 end
+		return 30 + (n * 28) + ((n - 1) * 2) + 8
+	end
+
+	function toggle(force)
+		if force ~= nil then open = force else open = not open end
+		if open then list.Visible = true; list.Size = UDim2.new(1, 0, 0, openHeight() - 30) end
+		tween(row, TI_S, { Size = UDim2.new(1, 0, 0, open and openHeight() or 30) })
+		tween(chev, TI, { Rotation = open and 180 or 0 })
+		if not open then task.delay(0.12, function() if not open then list.Visible = false end end) end
+	end
+	header.Activated:Connect(function() toggle() end)
+	el._onLock = function() if open then toggle(false) end end
+
+	function el:Refresh(newOpts)
+		options = newOpts or options
+
+		-- Drop any selected values that no longer exist in options
+		local valid = {}
+		for _, o in options do valid[o] = true end
+		for k in pairs(selected) do
+			if not valid[k] then
+				selected[k] = nil
+			end
+		end
+
+		rebuild()
+		if open then toggle(true) end
+	end
+	function el:Set(val)
+		table.clear(selected)
+		if type(val) == "table" then for _, x in val do selected[x] = true end
+		else selected[val] = true end
+		rebuild()
+	end
+	function el:Get()
+		local out = {}
+		for _, o in options do if selected[o] then table.insert(out, o) end end
+		return multi and out or out[1]
+	end
+
+	-- Optional auto-refresh loop
+	if dcfg.Refresh then
+		local interval = math.max(0.2, tonumber(dcfg.Refreshinterval) or 5)
+		local alive = true
+		row.AncestryChanged:Connect(function(_, parent)
+			if not parent then alive = false end
+		end)
+		task.spawn(function()
+			while alive and row.Parent do
+				task.wait(interval)
+				if not alive or not row.Parent then break end
+				if type(dcfg.Options) == "function" then
+					local ok, newOpts = pcall(dcfg.Options)
+					if ok and type(newOpts) == "table" then
+						el:Refresh(newOpts)
+					end
+				elseif type(dcfg.GetOptions) == "function" then
+					local ok, newOpts = pcall(dcfg.GetOptions)
+					if ok and type(newOpts) == "table" then
+						el:Refresh(newOpts)
+					end
+				else
+					el:Refresh(options)
+				end
+			end
+		end)
+	end
+
+	rebuild()
+	return el
+end
 		-- Keybind: Callback(key) runs on press. Esc cancels, Backspace clears.
 		function Tab:CreateKeybind(kcfg)
 			kcfg = kcfg or {}
